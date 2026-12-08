@@ -18,6 +18,8 @@ SERVER_IP=""
 ORG_NAME=""
 ADMIN_GROUPS="${ADMIN_GROUPS:-domain admins,labwatch-admins}"
 TEACHER_GROUPS="${TEACHER_GROUPS:-teachers,docentes,staff,labwatch-teachers}"
+SKIP_PRESET="${SKIP_PRESET:-0}"
+APPLY_PRESET="${APPLY_PRESET:-0}"
 
 usage() {
     cat << 'EOF_USAGE'
@@ -29,6 +31,8 @@ Options:
   --core-token <token>       Provide pre-created extension:read token (for remote install)
   --admin-groups <csv>       AD groups granted admin role
   --teacher-groups <csv>     AD groups granted teacher role
+  --apply-preset             Apply classroom starter GPOs if domain has no GPOs yet
+  --skip-preset              Skip classroom starter preset prompt
   -h, --help                 Show this help
 EOF_USAGE
 }
@@ -40,6 +44,8 @@ while [ "$#" -gt 0 ]; do
         --core-token)     CORE_TOKEN="$2"; shift 2 ;;
         --admin-groups)   ADMIN_GROUPS="$2"; shift 2 ;;
         --teacher-groups) TEACHER_GROUPS="$2"; shift 2 ;;
+        --apply-preset)   APPLY_PRESET=1; shift ;;
+        --skip-preset)    SKIP_PRESET=1; shift ;;
         -h|--help)        usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -80,10 +86,14 @@ fi
 install -d -m 0755 /opt/labwatch/server /etc/labwatch /etc/labwatch/pki /var/lib/labwatch /var/log/labwatch /run/labwatch/screens
 chown -R labwatch:labwatch /var/lib/labwatch /var/log/labwatch /run/labwatch
 
-# 4. Install Python application & bilingual Teacher Portal assets
-rm -rf /opt/labwatch/server/app /opt/labwatch/server/portal
+# 4. Install Python application, helper scripts & bilingual Teacher Portal assets
+rm -rf /opt/labwatch/server/app /opt/labwatch/server/portal /opt/labwatch/server/scripts
 cp -a "${SCRIPT_DIR}/app" /opt/labwatch/server/app
 cp -a "${SCRIPT_DIR}/portal" /opt/labwatch/server/portal
+if [ -d "${SCRIPT_DIR}/scripts" ]; then
+    cp -a "${SCRIPT_DIR}/scripts" /opt/labwatch/server/scripts
+    chmod 0755 /opt/labwatch/server/scripts/*.sh 2>/dev/null || true
+fi
 chmod -R a+rX /opt/labwatch/server
 
 # 5. Scoped Core API token (extension:read), agent token, and HMAC session secret
@@ -285,6 +295,14 @@ if curl -fsS --cacert "$CA_PEM" "https://127.0.0.1:${LABWATCH_PORT}/api/v1/healt
     echo "✔ labwatch-server active and healthy at https://${SERVER_IP:-$DC_FQDN}:${LABWATCH_PORT}"
     echo "  Agent token: /etc/labwatch/agent.token"
     echo "  Extension registered: /etc/linux-ad-gpo/extensions.d/labwatch.json"
+
+    if [ "$SKIP_PRESET" = "0" ] && [ -x /opt/labwatch/server/scripts/apply-classroom-preset.sh ]; then
+        if [ "$APPLY_PRESET" = "1" ]; then
+            /opt/labwatch/server/scripts/apply-classroom-preset.sh --yes || true
+        elif [ -t 0 ]; then
+            /opt/labwatch/server/scripts/apply-classroom-preset.sh || true
+        fi
+    fi
 else
     echo "✘ labwatch-server health check failed; inspect 'journalctl -u labwatch-server -n 40'." >&2
     exit 1
