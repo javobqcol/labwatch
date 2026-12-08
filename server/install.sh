@@ -161,7 +161,11 @@ EOF_ROOMS
     chmod 0660 /etc/labwatch/rooms.json
 fi
 
-# Copy Samba AD DC TLS CA (if co-located) so unprivileged labwatch verifies LDAPS :636 strictly
+# Copy Domain CA & Samba AD DC TLS CA so unprivileged labwatch verifies both Core API and LDAPS strictly
+DOMAIN_CA_COPY="/etc/labwatch/pki/domain-ca.pem"
+if [ -r "$CA_PEM" ]; then
+    install -m 0644 -o root -g labwatch "$CA_PEM" "$DOMAIN_CA_COPY"
+fi
 LDAP_CA_CERT="/etc/labwatch/pki/samba-ca.pem"
 if [ -r /var/lib/samba/private/tls/ca.pem ]; then
     install -m 0644 -o root -g labwatch /var/lib/samba/private/tls/ca.pem "$LDAP_CA_CERT"
@@ -181,7 +185,7 @@ LABWATCH_PORT="${LABWATCH_PORT}"
 LABWATCH_TLS="1"
 TLS_CERT="${CERT_CRT}"
 TLS_KEY="${CERT_KEY}"
-CA_CERT="${CA_PEM}"
+CA_CERT="${DOMAIN_CA_COPY}"
 CORE_API_URL="${CORE_API_URL}"
 CORE_TOKEN_FILE="/etc/labwatch/core-read.token"
 AGENT_TOKEN_FILE="/etc/labwatch/agent.token"

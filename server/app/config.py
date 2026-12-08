@@ -14,9 +14,13 @@ DEFAULT_LABWATCH_CONF = "/etc/labwatch/server.conf"
 def parse_kv_file(path: str | Path) -> dict[str, str]:
     out: dict[str, str] = {}
     p = Path(path)
-    if not p.is_file():
+    try:
+        if not p.is_file():
+            return out
+        content = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return out
-    for raw_line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw_line in content.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
