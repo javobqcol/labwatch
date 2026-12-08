@@ -448,6 +448,16 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "state": st})
                 return
 
+            if action == "focus":
+                host = sanitize_host(str(body.get("host") or ""))
+                if not host:
+                    self._send_json({"ok": False, "error": "invalid_host"}, 400)
+                    return
+                active = bool(body.get("active", True))
+                ctx.rooms.set_host_focus(host, active=active)
+                self._send_json({"ok": True, "host": host, "focus": active})
+                return
+
             if action == "hosts" and len(parts) == 7 and parts[6] == "override":
                 host = sanitize_host(unquote(parts[5]))
                 if not host:

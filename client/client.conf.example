@@ -1,0 +1,9 @@
+# labwatch — Client Orchestrator Configuration Example
+# Copy to client/client.conf (gitignored) and adapt to your server.
+
+SERVER_IP="10.10.0.10"
+SERVER_URL="https://dc01.ad.example.internal:8443"
+CA_CERT="/etc/linux-ad-gpo/ca.pem"
+
+SSH_USER="sysadmin"
+DC_SSH_USER="admin"

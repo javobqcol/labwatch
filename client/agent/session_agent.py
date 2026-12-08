@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Graphical user-session agent for labwatch (screen capture, Focus Turbo-FPS, speaker mute, Attention overlay).
+
+Hard Rule: labwatch-agent.service MUST NEVER have PartOf=graphical-session.target
+(only labwatch-agent.timer has it) so Plasma 6 logout remains clean and instant.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from .capture import capture_screen_jpeg
+from .config import ClientConfig
+
+
+def _read_state(config: ClientConfig) -> dict[str, Any]:
+    if not config.state_file.is_file():
+        return {"mode": "normal", "mute_speakers": False, "focus": False, "message": ""}
+    try:
+        data = json.loads(config.state_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_staged_screen(jpeg_bytes: bytes) -> None:
+    """Stage captured JPEG inside XDG_RUNTIME_DIR for root labwatch-heartbeat to upload.
+
+    Students never receive read access to /etc/labwatch/agent.token.
+    """
+    rt = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    if not rt.is_dir():
+        return
+    target = rt / "labwatch-screen.jpg"
+    tmp = rt / f".labwatch-screen.{os.getpid()}.tmp"
+    tmp.write_bytes(jpeg_bytes)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, target)
+
+
+def _apply_audio_mute(muted: bool) -> None:
+    if shutil.which("wpctl"):
+        subprocess.run(
+            ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if muted else "0"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+    elif shutil.which("pactl"):
+        subprocess.run(
+            ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1" if muted else "0"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+
+
+def _sync_attention_overlay(config: ClientConfig, active: bool) -> None:
+    pid_file = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "labwatch-attention.pid"
+    running_pid = 0
+    if pid_file.is_file():
+        try:
+            cand = int(pid_file.read_text(encoding="utf-8").strip())
+            os.kill(cand, 0)
+            running_pid = cand
+        except Exception:
+            pid_file.unlink(missing_ok=True)
+
+    if active and not running_pid:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "agent.attention_ui", str(config.state_file)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        pid_file.write_text(str(proc.pid) + "\n", encoding="utf-8")
+    elif not active and running_pid:
+        try:
+            os.kill(running_pid, 15)
+        except OSError:
+            pass
+        pid_file.unlink(missing_ok=True)
+
+
+def run_session_tick(config: ClientConfig) -> int:
+    state = _read_state(config)
+    mode = str(state.get("mode") or "normal").lower()
+    focus = bool(state.get("focus", False))
+
+    _apply_audio_mute(bool(state.get("mute_speakers", False)) or mode == "attention")
+    _sync_attention_overlay(config, mode == "attention")
+
+    # Normal mode: 1 compact capture per timer tick (~4-5s).
+    # Focus Turbo-FPS mode (teacher zoomed this host): capture 4 frames @ 1 FPS in HD!
+    frames = 4 if focus else 1
+    for i in range(frames):
+        jpg = capture_screen_jpeg(focus=focus)
+        if jpg:
+            _write_staged_screen(jpg)
+        if i + 1 < frames:
+            time.sleep(0.9)
+            if not _read_state(config).get("focus"):
+                break
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="labwatch user session agent")
+    parser.add_argument("--config", default=None, help="Path to /etc/labwatch/agent.conf")
+    args = parser.parse_args()
+    return run_session_tick(ClientConfig.from_file(args.config))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

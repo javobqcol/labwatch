@@ -9,7 +9,11 @@
   let CSRF = "";
   let ROOMS = [];
   let CURRENT_ROOM_ID = localStorage.getItem("labwatch_room") || "";
+  let GRID_COLS = Number(localStorage.getItem("labwatch_cols") || "4");
+  if (![2, 3, 4, 5].includes(GRID_COLS)) GRID_COLS = 4;
+  const SELECTED_HOSTS = new Set();
   let POLL_TIMER = null;
+  let ZOOM_STATE = null; // { roomId, host, imgTimer, focusTimer }
 
   const $ = (id) => document.getElementById(id);
 
@@ -35,6 +39,11 @@
     } catch (_) { I18N = {}; }
     document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
     document.querySelectorAll("[data-i18n-ph]").forEach((n) => { n.placeholder = t(n.dataset.i18nPh); });
+    document.querySelectorAll("[data-i18n-tip]").forEach((n) => {
+      const label = t(n.dataset.i18nTip);
+      n.title = label;
+      n.setAttribute("aria-label", label);
+    });
     if ($("login_lang")) $("login_lang").value = LANG_PREF;
     if ($("portal_lang")) $("portal_lang").value = LANG_PREF;
     if (USER) renderRoom();
@@ -77,10 +86,70 @@
     return data;
   }
 
+  function stopZoomFocus() {
+    if (!ZOOM_STATE) return;
+    const { roomId, host, imgTimer, focusTimer } = ZOOM_STATE;
+    clearInterval(imgTimer);
+    clearInterval(focusTimer);
+    ZOOM_STATE = null;
+    api(`/api/v1/rooms/${encodeURIComponent(roomId)}/focus`, {
+      method: "POST",
+      body: JSON.stringify({ host, active: false }),
+    }).catch(() => {});
+  }
+
   function closeModal() {
+    stopZoomFocus();
+    const modalEl = document.querySelector("#modal_backdrop .modal");
+    if (modalEl) modalEl.classList.remove("modal-zoom");
     $("modal_backdrop").classList.add("is-hidden");
     $("modal_body").innerHTML = "";
     $("modal_foot").innerHTML = "";
+  }
+
+  function openZoomModal(room, h) {
+    stopZoomFocus();
+    const modalEl = document.querySelector("#modal_backdrop .modal");
+    if (modalEl) modalEl.classList.add("modal-zoom");
+    const imgEl = el("img", {
+      class: "zoom-img",
+      src: `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${Date.now()}`,
+      alt: h.host,
+    });
+    const badgeEl = el("span", { class: "badge ok", text: t("zoom_live_badge") });
+    openModal(`${h.host} · ${h.active_user || t("status_sddm")}`, [badgeEl, imgEl], [
+      { label: t("btn_cancel"), onClick: closeModal },
+    ]);
+    const pingFocus = () => api(`/api/v1/rooms/${encodeURIComponent(room.id)}/focus`, {
+      method: "POST",
+      body: JSON.stringify({ host: h.host, active: true }),
+    }).catch(() => {});
+    pingFocus();
+    const imgTimer = setInterval(() => {
+      imgEl.src = `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${Date.now()}`;
+    }, 1000);
+    const focusTimer = setInterval(pingFocus, 10000);
+    ZOOM_STATE = { roomId: room.id, host: h.host, imgTimer, focusTimer };
+  }
+
+  function applyGridCols(n) {
+    GRID_COLS = [2, 3, 4, 5].includes(Number(n)) ? Number(n) : 4;
+    localStorage.setItem("labwatch_cols", String(GRID_COLS));
+    const grid = $("hosts_grid");
+    grid.className = `hosts-grid cols-${GRID_COLS}`;
+    document.querySelectorAll(".col-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.cols) === GRID_COLS);
+    });
+  }
+
+  function updateBatchBar() {
+    const bar = $("batch_bar");
+    if (SELECTED_HOSTS.size === 0) {
+      bar.classList.add("is-hidden");
+    } else {
+      bar.classList.remove("is-hidden");
+      $("batch_count").textContent = t("batch_selected", { n: SELECTED_HOSTS.size });
+    }
   }
 
   function openModal(title, bodyNodes, buttons) {
@@ -132,6 +201,7 @@
       $("txt_attention_msg").value = room.message || "";
     }
     $("chk_mute").checked = Boolean(room.mute_speakers);
+    if ($("btn_mute_toggle")) $("btn_mute_toggle").classList.toggle("active-mute", Boolean(room.mute_speakers));
 
     const hosts = room.hosts || [];
     const onlineCount = hosts.filter((h) => h.online).length;
@@ -148,16 +218,15 @@
     }
 
     const bust = Date.now();
+    const roomHostSet = new Set(hosts.map((h) => h.host));
+    Array.from(SELECTED_HOSTS).forEach((sh) => { if (!roomHostSet.has(sh)) SELECTED_HOSTS.delete(sh); });
+
     hosts.forEach((h) => {
       const screenBox = el("div", { class: "screen-box" });
       if (h.has_screen) {
         const imgUrl = `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${h.last_screen_ts || bust}`;
         screenBox.appendChild(el("img", { src: imgUrl, alt: h.host }));
-        screenBox.addEventListener("click", () => {
-          openModal(`${h.host} · ${h.active_user || t("status_sddm")}`, [
-            el("img", { class: "zoom-img", src: `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${Date.now()}`, alt: h.host }),
-          ], [{ label: t("btn_cancel"), onClick: closeModal }]);
-        });
+        screenBox.addEventListener("click", () => openZoomModal(room, h));
       } else {
         screenBox.appendChild(el("div", { class: "screen-ph", text: h.online ? t("no_screen") : t("status_offline") }));
       }
@@ -167,13 +236,25 @@
         : (!h.online ? t("status_offline") : (h.active_user ? t("status_online") : t("status_sddm")));
       const stCls = h.pending_poweroff ? "warn" : (h.online ? "ok" : "err");
 
+      const SVG_LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+      const SVG_UNLOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+      const SVG_WOL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+      const SVG_PWR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>';
+
+      const makeIconBtn = (cls, svgMarkup, tip, onClick) => {
+        const b = el("button", { class: `icon-btn sm ${cls}`.trim(), type: "button", title: tip, "aria-label": tip, onclick: onClick });
+        b.innerHTML = svgMarkup;
+        return b;
+      };
+
       const acts = el("div", { class: "host-actions" });
       if (h.online) {
         const isLocked = h.effective_mode === "attention";
-        acts.appendChild(el("button", {
-          class: `btn sm ${isLocked ? "" : "danger"}`.trim(), type: "button",
-          text: isLocked ? t("btn_unlock_host") : t("btn_lock_host"),
-          onclick: async () => {
+        acts.appendChild(makeIconBtn(
+          isLocked ? "accent" : "danger",
+          isLocked ? SVG_UNLOCK : SVG_LOCK,
+          isLocked ? t("btn_unlock_host") : t("btn_lock_host"),
+          async () => {
             try {
               await api(`/api/v1/rooms/${encodeURIComponent(room.id)}/hosts/${encodeURIComponent(h.host)}/override`, {
                 method: "POST",
@@ -182,15 +263,19 @@
               await refreshRooms();
             } catch (err) { showToast(err.message, true); }
           },
-        }));
-        acts.appendChild(el("button", {
-          class: "btn danger sm", type: "button", text: t("btn_poweroff_host"),
-          onclick: () => openPoweroffModal(room, [h.host], h.host),
-        }));
+        ));
+        acts.appendChild(makeIconBtn(
+          "danger",
+          SVG_PWR,
+          t("btn_poweroff_host"),
+          () => openPoweroffModal(room, [h.host], h.host),
+        ));
       } else if (h.mac) {
-        acts.appendChild(el("button", {
-          class: "btn sm", type: "button", text: t("btn_wol_host"),
-          onclick: async () => {
+        acts.appendChild(makeIconBtn(
+          "accent",
+          SVG_WOL,
+          t("btn_wol_host"),
+          async () => {
             try {
               const res = await api(`/api/v1/rooms/${encodeURIComponent(room.id)}/wol`, {
                 method: "POST",
@@ -199,22 +284,31 @@
               showToast(t("msg_wol_sent", { n: (res.sent || []).length }));
             } catch (err) { showToast(err.message, true); }
           },
-        }));
+        ));
       }
 
-      const card = el("article", { class: `host-card${h.online ? "" : " offline"}` }, [
+      const chk = el("input", { type: "checkbox" });
+      chk.checked = SELECTED_HOSTS.has(h.host);
+      const card = el("article", { class: `host-card${h.online ? "" : " offline"}${chk.checked ? " selected" : ""}` }, [
         screenBox,
         el("div", { class: "host-body" }, [
           el("div", { class: "host-row" }, [
-            el("span", { class: "host-name", text: h.host }),
+            el("label", { class: "host-select-wrap" }, [chk, el("span", { class: "host-name", text: h.host })]),
             el("span", { class: `badge ${stCls}`, text: stText }),
           ]),
           el("div", { class: "host-meta", text: `${h.active_user || "-"} · ${h.ip || "-"}` }),
           acts,
         ]),
       ]);
+      chk.addEventListener("change", () => {
+        if (chk.checked) SELECTED_HOSTS.add(h.host);
+        else SELECTED_HOSTS.delete(h.host);
+        card.classList.toggle("selected", chk.checked);
+        updateBatchBar();
+      });
       grid.appendChild(card);
     });
+    updateBatchBar();
   }
 
   function openPoweroffModal(room, hostsList, label) {
@@ -419,7 +513,8 @@
       setMode("attention", { message: $("txt_attention_msg").value });
     });
     $("btn_apply_attention").addEventListener("click", () => setMode("attention", { message: $("txt_attention_msg").value }));
-    $("chk_mute").addEventListener("change", () => {
+    $("btn_mute_toggle").addEventListener("click", () => {
+      $("chk_mute").checked = !$("chk_mute").checked;
       const room = getCurrentRoom();
       if (room) setMode(room.mode);
     });
@@ -436,6 +531,56 @@
     $("btn_poweroff_room").addEventListener("click", () => {
       const room = getCurrentRoom();
       if (room) openPoweroffModal(room, [], room.name);
+    });
+
+    // Column switcher & batch selection actions
+    applyGridCols(GRID_COLS);
+    document.querySelectorAll(".col-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyGridCols(btn.dataset.cols));
+    });
+    $("btn_sel_all").addEventListener("click", () => {
+      const room = getCurrentRoom();
+      if (!room) return;
+      (room.hosts || []).forEach((h) => SELECTED_HOSTS.add(h.host));
+      renderRoom();
+    });
+    $("btn_sel_clear").addEventListener("click", () => {
+      SELECTED_HOSTS.clear();
+      renderRoom();
+    });
+    const runBatchOverride = async (mode) => {
+      const room = getCurrentRoom();
+      if (!room || !SELECTED_HOSTS.size) return;
+      for (const h of SELECTED_HOSTS) {
+        await api(`/api/v1/rooms/${encodeURIComponent(room.id)}/hosts/${encodeURIComponent(h)}/override`, {
+          method: "POST",
+          body: JSON.stringify({ mode }),
+        }).catch(() => {});
+      }
+      SELECTED_HOSTS.clear();
+      await refreshRooms();
+    };
+    $("btn_batch_lock").addEventListener("click", () => runBatchOverride("attention"));
+    $("btn_batch_unlock").addEventListener("click", () => runBatchOverride("inherit"));
+    $("btn_batch_wol").addEventListener("click", async () => {
+      const room = getCurrentRoom();
+      if (!room || !SELECTED_HOSTS.size) return;
+      const hosts = Array.from(SELECTED_HOSTS);
+      try {
+        const res = await api(`/api/v1/rooms/${encodeURIComponent(room.id)}/wol`, {
+          method: "POST",
+          body: JSON.stringify({ hosts }),
+        });
+        showToast(t("msg_wol_sent", { n: (res.sent || []).length }));
+        SELECTED_HOSTS.clear();
+        renderRoom();
+      } catch (err) { showToast(err.message, true); }
+    });
+    $("btn_batch_poweroff").addEventListener("click", () => {
+      const room = getCurrentRoom();
+      if (!room || !SELECTED_HOSTS.size) return;
+      const hosts = Array.from(SELECTED_HOSTS);
+      openPoweroffModal(room, hosts, t("batch_selected", { n: hosts.length }));
     });
 
     // Resume active session if cookie already present

@@ -15,6 +15,7 @@ from typing import Any
 VALID_MODES = frozenset({"normal", "exam", "attention"})
 VALID_MATCH_TYPES = frozenset({"ou", "prefix", "all"})
 POWEROFF_TTL_SEC = 120
+FOCUS_TTL_SEC = 18
 
 
 def slugify_room_id(raw: str) -> str:
@@ -62,6 +63,7 @@ class RoomManager:
         self._lock = threading.RLock()
         self._rooms: list[dict[str, Any]] = []
         self._state: dict[str, dict[str, Any]] = {}
+        self._focus: dict[str, float] = {}  # host -> expiry monotonic timestamp
         self._load()
 
     def _load(self) -> None:
@@ -325,6 +327,31 @@ class RoomManager:
             if changed:
                 self._save_state_unlocked()
 
+    def set_host_focus(self, host: str, active: bool = True, ttl_sec: float = FOCUS_TTL_SEC) -> bool:
+        """Mark/unmark a host as zoomed by a teacher so its agent boosts capture FPS temporarily."""
+        h_up = str(host or "").strip().upper()
+        if not h_up:
+            return False
+        now = time.monotonic()
+        with self._lock:
+            if active:
+                self._focus[h_up] = now + max(5.0, float(ttl_sec))
+            else:
+                self._focus.pop(h_up, None)
+        return active
+
+    def is_host_focused(self, host: str) -> bool:
+        h_up = str(host or "").strip().upper()
+        now = time.monotonic()
+        with self._lock:
+            exp = self._focus.get(h_up)
+            if exp is None:
+                return False
+            if exp < now:
+                self._focus.pop(h_up, None)
+                return False
+            return True
+
     def evaluate_host_policy(self, host: str, host_ou: str = "") -> dict[str, Any]:
         """Return effective policy JSON consumed by labwatch-agent on a workstation."""
         h_up = str(host or "").strip().upper()
@@ -345,5 +372,6 @@ class RoomManager:
                 "mute_speakers": bool(st.get("mute_speakers", False)),
                 "message": str(msg or ""),
                 "poweroff": poweroff,
+                "focus": self.is_host_focused(h_up),
                 "updated_at": str(st.get("updated_at") or ""),
             }

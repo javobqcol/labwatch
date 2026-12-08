@@ -50,5 +50,10 @@
   "err_invalid_credentials": "Invalid Active Directory username or password.",
   "err_not_authorized_role": "Your AD account does not belong to an authorized teacher or admin group.",
   "err_too_many_attempts": "Too many failed attempts. Wait 60 seconds and try again.",
-  "err_bad_password": "Password verification failed."
+  "err_bad_password": "Password verification failed.",
+  "lbl_columns": "Columns:",
+  "btn_sel_all": "Select All",
+  "btn_sel_clear": "Clear",
+  "batch_selected": "{n} selected",
+  "zoom_live_badge": "Live HD Focus (1 FPS)"
 }

@@ -50,5 +50,10 @@
   "err_invalid_credentials": "Usuario o contraseña de Active Directory incorrectos.",
   "err_not_authorized_role": "Tu cuenta de AD no pertenece a un grupo autorizado de docentes o administradores.",
   "err_too_many_attempts": "Demasiados intentos fallidos. Espera 60 segundos.",
-  "err_bad_password": "La contraseña no coincide."
+  "err_bad_password": "La contraseña no coincide.",
+  "lbl_columns": "Columnas:",
+  "btn_sel_all": "Todos",
+  "btn_sel_clear": "Limpiar",
+  "batch_selected": "{n} seleccionados",
+  "zoom_live_badge": "Enfoque HD en vivo (1 FPS)"
 }

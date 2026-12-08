@@ -51,31 +51,48 @@
 
       <div class="top-right">
         <select id="room_select" class="room-select" aria-label="Room"></select>
-        <button id="btn_manage_rooms" class="btn sm is-hidden" type="button" data-i18n="btn_manage_rooms">Manage Rooms</button>
+        <button id="btn_manage_rooms" class="icon-btn is-hidden" type="button" data-i18n-tip="btn_manage_rooms" title="Manage Rooms" aria-label="Manage Rooms">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>
+        </button>
         <select id="portal_lang" class="lang-select" aria-label="Language">
           <option value="auto">Auto</option>
           <option value="en">English</option>
           <option value="es">Español</option>
         </select>
         <span id="user_pill" class="user-pill"></span>
-        <button id="btn_logout" class="btn sm" type="button" data-i18n="btn_logout">Sign Out</button>
+        <button id="btn_logout" class="icon-btn" type="button" data-i18n-tip="btn_logout" title="Sign Out" aria-label="Sign Out">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
       </div>
     </header>
 
     <section class="controls-bar">
       <div class="mode-group">
-        <button id="btn_mode_normal" class="btn mode-btn" type="button" data-mode="normal" data-i18n="mode_normal">Normal</button>
-        <button id="btn_mode_exam" class="btn mode-btn" type="button" data-mode="exam" data-i18n="mode_exam">Exam Mode</button>
-        <button id="btn_mode_attention" class="btn mode-btn" type="button" data-mode="attention" data-i18n="mode_attention">Attention</button>
+        <button id="btn_mode_normal" class="btn mode-btn" type="button" data-mode="normal">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span data-i18n="mode_normal">Normal</span>
+        </button>
+        <button id="btn_mode_exam" class="btn mode-btn" type="button" data-mode="exam">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span data-i18n="mode_exam">Exam Mode</span>
+        </button>
+        <button id="btn_mode_attention" class="btn mode-btn" type="button" data-mode="attention">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span data-i18n="mode_attention">Attention</span>
+        </button>
       </div>
 
       <div class="action-group">
-        <label class="chk-pill">
-          <input id="chk_mute" type="checkbox">
-          <span data-i18n="lbl_mute">Mute Speakers</span>
-        </label>
-        <button id="btn_wol_room" class="btn sm" type="button" data-i18n="btn_wol_room">Wake Room (WoL)</button>
-        <button id="btn_poweroff_room" class="btn danger sm" type="button" data-i18n="btn_poweroff_room">Power Off Room</button>
+        <input id="chk_mute" type="checkbox" class="is-hidden">
+        <button id="btn_mute_toggle" class="icon-btn" type="button" data-i18n-tip="lbl_mute" title="Mute Speakers" aria-label="Mute Speakers">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
+        <button id="btn_wol_room" class="icon-btn accent" type="button" data-i18n-tip="btn_wol_room" title="Wake Room (WoL)" aria-label="Wake Room (WoL)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </button>
+        <button id="btn_poweroff_room" class="icon-btn danger" type="button" data-i18n-tip="btn_poweroff_room" title="Power Off Room" aria-label="Power Off Room">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+        </button>
       </div>
     </section>
 
@@ -100,11 +117,40 @@
     </section>
 
     <section class="stats-bar">
-      <span id="room_stats" class="muted"></span>
-      <span id="room_mode_badge" class="badge"></span>
+      <div class="stats-left">
+        <span id="room_stats" class="muted"></span>
+        <span id="room_mode_badge" class="badge"></span>
+      </div>
+      <div class="cols-group" role="group" aria-label="Grid columns">
+        <span class="muted" data-i18n="lbl_columns">Columns:</span>
+        <button class="btn sm col-btn" type="button" data-cols="2">2</button>
+        <button class="btn sm col-btn" type="button" data-cols="3">3</button>
+        <button class="btn sm col-btn" type="button" data-cols="4">4</button>
+        <button class="btn sm col-btn" type="button" data-cols="5">5</button>
+      </div>
     </section>
 
-    <main id="hosts_grid" class="hosts-grid"></main>
+    <section id="batch_bar" class="batch-bar is-hidden">
+      <span id="batch_count" class="batch-count"></span>
+      <div class="action-group">
+        <button id="btn_sel_all" class="btn sm" type="button" data-i18n="btn_sel_all">Select All</button>
+        <button id="btn_sel_clear" class="btn sm" type="button" data-i18n="btn_sel_clear">Clear</button>
+        <button id="btn_batch_lock" class="icon-btn danger sm" type="button" data-i18n-tip="btn_lock_host" title="Lock">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+        <button id="btn_batch_unlock" class="icon-btn sm" type="button" data-i18n-tip="btn_unlock_host" title="Release">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+        </button>
+        <button id="btn_batch_wol" class="icon-btn accent sm" type="button" data-i18n-tip="btn_wol_host" title="Wake">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </button>
+        <button id="btn_batch_poweroff" class="icon-btn danger sm" type="button" data-i18n-tip="btn_poweroff_host" title="Power Off">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <main id="hosts_grid" class="hosts-grid cols-4"></main>
   </div>
 
   <!-- Modal -->

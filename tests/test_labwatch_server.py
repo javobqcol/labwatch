@@ -271,10 +271,24 @@ class TestLabwatchHTTPServer(unittest.TestCase):
         st, _, raw2 = self._req("GET", "/api/v1/agent/policy?host=LAB2-PC01", headers=agent_hdr)
         self.assertEqual(json.loads(raw2)["mode"], "normal")
 
-        # 7. Teacher1 can fetch Lab 1 live screen
+        # 7. Teacher1 can fetch Lab 1 live screen and toggle Focus Turbo-FPS
         st, _, jpg = self._req("GET", "/api/v1/screens/LAB1-PC01.jpg", headers={"Cookie": cookie})
         self.assertEqual(st, 200)
         self.assertTrue(jpg.startswith(b"\xff\xd8\xff"))
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab1/focus", {"host": "LAB1-PC01", "active": True},
+            {"Cookie": cookie, "X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st, 200)
+        st, _, raw_f = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
+        self.assertTrue(json.loads(raw_f)["focus"])
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab1/focus", {"host": "LAB1-PC01", "active": False},
+            {"Cookie": cookie, "X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st, 200)
+        st, _, raw_f2 = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
+        self.assertFalse(json.loads(raw_f2)["focus"])
 
         # 8. Wake-on-LAN sends Magic Packet using Core inventory MAC
         st, _, raw = self._req("POST", "/api/v1/rooms/lab1/wol", {}, {"Cookie": cookie, "X-CSRF-Token": csrf})
