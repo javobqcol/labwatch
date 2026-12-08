@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Configuration loader for labwatch-server (consumes linux-ad-gpo server.conf defaults)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_CORE_CONF = "/etc/linux-ad-gpo/server.conf"
+DEFAULT_LABWATCH_CONF = "/etc/labwatch/server.conf"
+
+
+def parse_kv_file(path: str | Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    p = Path(path)
+    if not p.is_file():
+        return out
+    for raw_line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def _split_csv(raw: str, default: list[str]) -> list[str]:
+    vals = [x.strip().lower() for x in (raw or "").split(",") if x.strip()]
+    return vals if vals else list(default)
+
+
+@dataclass
+class LabwatchConfig:
+    org_name: str = "Organization"
+    domain: str = "ad.example.internal"
+    realm: str = "AD.EXAMPLE.INTERNAL"
+    dc_fqdn: str = "dc01.ad.example.internal"
+    ldap_url: str = "ldaps://dc01.ad.example.internal:636"
+    ldap_starttls: bool = False
+
+    bind_host: str = "0.0.0.0"
+    port: int = 8443
+    tls_enabled: bool = True
+    tls_cert: str = "/etc/labwatch/pki/server.crt"
+    tls_key: str = "/etc/labwatch/pki/server.key"
+    ca_cert: str = "/etc/linux-ad-gpo/pki/ca.pem"
+    ldap_ca_cert: str = "/etc/labwatch/pki/samba-ca.pem"
+
+    core_api_url: str = "https://127.0.0.1:8760"
+    core_token_file: str = "/etc/labwatch/core-read.token"
+    agent_token_file: str = "/etc/labwatch/agent.token"
+    session_secret_file: str = "/etc/labwatch/session.secret"
+
+    rooms_file: str = "/etc/labwatch/rooms.json"
+    state_dir: str = "/var/lib/labwatch"
+    screens_dir: str = "/run/labwatch/screens"
+    audit_log: str = "/var/log/labwatch/audit.jsonl"
+    portal_dir: str = str(Path(__file__).resolve().parent.parent / "portal")
+
+    admin_groups: list[str] = field(default_factory=lambda: ["domain admins", "labwatch-admins"])
+    teacher_groups: list[str] = field(default_factory=lambda: ["teachers", "docentes", "staff", "labwatch-teachers"])
+    session_ttl_sec: int = 28800
+    wol_broadcast: str = "255.255.255.255"
+
+    @classmethod
+    def from_files(
+        cls,
+        conf_path: str | Path | None = None,
+        core_conf_path: str | Path | None = None,
+    ) -> "LabwatchConfig":
+        core_raw = parse_kv_file(core_conf_path or os.environ.get("LINUX_AD_GPO_CONF", DEFAULT_CORE_CONF))
+        raw = parse_kv_file(conf_path or os.environ.get("LABWATCH_CONF", DEFAULT_LABWATCH_CONF))
+
+        def get(key: str, default: str = "") -> str:
+            return raw.get(key) or core_raw.get(key) or default
+
+        domain = get("DOMAIN", "ad.example.internal").strip().lower()
+        realm = get("REALM", domain.upper()).strip().upper()
+        dc_host = get("DC_HOSTNAME", "dc01").strip().lower()
+        dc_servers = get("DC_SERVERS", f"{dc_host}.{domain}").split()
+        dc_fqdn = raw.get("DC_FQDN") or (dc_servers[0] if dc_servers else f"{dc_host}.{domain}")
+
+        gpo_port = get("GPO_API_PORT", "8760")
+        gpo_scheme = "http" if get("GPO_API_TLS", "1") == "0" else "https"
+        default_core_url = f"{gpo_scheme}://127.0.0.1:{gpo_port}"
+
+        return cls(
+            org_name=get("ORG_NAME", "Organization"),
+            domain=domain,
+            realm=realm,
+            dc_fqdn=dc_fqdn,
+            ldap_url=raw.get("LDAP_URL", f"ldaps://{dc_fqdn}:636"),
+            ldap_starttls=raw.get("LDAP_STARTTLS", "0") == "1",
+            bind_host=raw.get("LABWATCH_BIND", "0.0.0.0"),
+            port=int(raw.get("LABWATCH_PORT", "8443")),
+            tls_enabled=raw.get("LABWATCH_TLS", "1") != "0",
+            tls_cert=raw.get("TLS_CERT", "/etc/labwatch/pki/server.crt"),
+            tls_key=raw.get("TLS_KEY", "/etc/labwatch/pki/server.key"),
+            ca_cert=raw.get("CA_CERT", "/etc/linux-ad-gpo/pki/ca.pem"),
+            ldap_ca_cert=raw.get("LDAP_CA_CERT", "/etc/labwatch/pki/samba-ca.pem"),
+            core_api_url=raw.get("CORE_API_URL", default_core_url).rstrip("/"),
+            core_token_file=raw.get("CORE_TOKEN_FILE", "/etc/labwatch/core-read.token"),
+            agent_token_file=raw.get("AGENT_TOKEN_FILE", "/etc/labwatch/agent.token"),
+            session_secret_file=raw.get("SESSION_SECRET_FILE", "/etc/labwatch/session.secret"),
+            rooms_file=raw.get("ROOMS_FILE", "/etc/labwatch/rooms.json"),
+            state_dir=raw.get("STATE_DIR", "/var/lib/labwatch"),
+            screens_dir=raw.get("SCREENS_DIR", "/run/labwatch/screens"),
+            audit_log=raw.get("AUDIT_LOG", "/var/log/labwatch/audit.jsonl"),
+            portal_dir=raw.get("PORTAL_DIR", str(Path(__file__).resolve().parent.parent / "portal")),
+            admin_groups=_split_csv(raw.get("ADMIN_GROUPS", ""), ["domain admins", "labwatch-admins"]),
+            teacher_groups=_split_csv(raw.get("TEACHER_GROUPS", ""), ["teachers", "docentes", "staff", "labwatch-teachers"]),
+            session_ttl_sec=max(300, int(raw.get("SESSION_TTL_SEC", "28800"))),
+            wol_broadcast=raw.get("WOL_BROADCAST", "255.255.255.255"),
+        )

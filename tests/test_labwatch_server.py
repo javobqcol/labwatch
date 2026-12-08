@@ -1,0 +1,307 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unit & integration tests for labwatch-server (Multi-Room, AD auth, CSRF, screens, WoL, Portal)."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SERVER_DIR = REPO_ROOT / "server"
+if str(SERVER_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVER_DIR))
+
+from app.auth_ad import ADAuthenticator  # noqa: E402
+from app.config import LabwatchConfig  # noqa: E402
+from app.rooms import RoomManager  # noqa: E402
+from app.screens import MAX_JPEG_BYTES, ScreenStore  # noqa: E402
+from app.server import LabwatchContext, create_server  # noqa: E402
+from app.sessions import SessionManager  # noqa: E402
+from app.wol import build_magic_packet  # noqa: E402
+
+
+class FakeCoreClient:
+    """In-memory mock of linux-ad-gpo Contract v1 Core API."""
+
+    def get_ous(self) -> list[dict[str, Any]]:
+        return [
+            {"rel_dn": "OU=Lab1,OU=Workstations", "name": "Lab1"},
+            {"rel_dn": "OU=Lab2,OU=Workstations", "name": "Lab2"},
+        ]
+
+    def get_host_catalog(self) -> dict[str, dict[str, Any]]:
+        return {
+            "LAB1-PC01": {
+                "host": "LAB1-PC01",
+                "ou_rel": "OU=Lab1,OU=Workstations",
+                "ad_enabled": True,
+                "ip": "10.10.0.51",
+                "mac": "AA:BB:CC:DD:EE:01",
+                "distro": "Arch Linux",
+                "active_user": "student1",
+            },
+            "LAB2-PC01": {
+                "host": "LAB2-PC01",
+                "ou_rel": "OU=Lab2,OU=Workstations",
+                "ad_enabled": True,
+                "ip": "10.10.0.52",
+                "mac": "AA:BB:CC:DD:EE:02",
+                "distro": "Debian 13",
+                "active_user": "student2",
+            },
+        }
+
+
+def make_fake_ldap():
+    """Simulate ldapsearch / ldapwhoami for admin, teacher1 (lab1), and student1 (denied)."""
+    users = {
+        "admin1": ("Admin One", "adminpass", ["Domain Admins"]),
+        "teacher1": ("Prof. Ada", "teachpass", ["Teachers", "lab1-teachers"]),
+        "student1": ("Student Bob", "studpass", ["Domain Users"]),
+    }
+
+    def runner(cmd: list[str], _env: dict[str, str]) -> tuple[int, str]:
+        bind_dn = cmd[cmd.index("-D") + 1]
+        pw_file = cmd[cmd.index("-y") + 1]
+        pw = Path(pw_file).read_text(encoding="utf-8")
+        uname = bind_dn.split("@", 1)[0].lower()
+        info = users.get(uname)
+        if not info or pw != info[1]:
+            return 49, ""
+        if cmd[0] == "ldapwhoami":
+            return 0, f"u:{uname}\n"
+        members = "".join(f"memberOf: CN={g},OU=Groups,DC=ad,DC=example,DC=internal\n" for g in info[2])
+        return 0, f"dn: CN={info[0]},OU=Users,DC=ad,DC=example,DC=internal\ndisplayName: {info[0]}\n{members}\n"
+
+    return runner
+
+
+class TestLabwatchComponents(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_wol_magic_packet(self) -> None:
+        pkt = build_magic_packet("AA:BB:CC:DD:EE:01")
+        self.assertEqual(len(pkt), 102)
+        self.assertEqual(pkt[:6], b"\xff" * 6)
+        self.assertEqual(pkt[6:12], bytes.fromhex("aabbccddee01"))
+        with self.assertRaises(ValueError):
+            build_magic_packet("not-a-mac")
+
+    def test_screens_store_validation_and_traversal(self) -> None:
+        store = ScreenStore(self.base / "screens")
+        valid_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+        self.assertTrue(store.save_screen("LAB1-PC01", valid_jpg))
+        self.assertEqual(store.read_screen("LAB1-PC01"), valid_jpg)
+        self.assertFalse(store.save_screen("../etc/passwd", valid_jpg))
+        self.assertFalse(store.save_screen("LAB1-PC01", b"not-a-jpeg"))
+        self.assertFalse(store.save_screen("LAB1-PC01", b"\xff\xd8\xff" + b"0" * MAX_JPEG_BYTES))
+
+    def test_sessions_hmac_and_tamper_detection(self) -> None:
+        sm = SessionManager(b"super-secret-key-for-testing-32bytes", ttl_sec=600, secure_cookie=True)
+        tok, data = sm.create_session(username="teacher1", display_name="Prof. Ada", role="teacher", groups={"teachers"})
+        verified = sm.verify_token(tok)
+        self.assertIsNotNone(verified)
+        assert verified is not None
+        self.assertEqual(verified["u"], "teacher1")
+        self.assertEqual(verified["csrf"], data["csrf"])
+        self.assertIsNone(sm.verify_token(tok[:-1] + ("0" if tok[-1] != "0" else "1")))
+        cookie = sm.build_set_cookie(tok)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+        self.assertIn("Secure", cookie)
+
+    def test_auth_roles_and_rate_limiting(self) -> None:
+        cfg = LabwatchConfig(domain="ad.example.internal")
+        auth = ADAuthenticator(cfg, ldap_runner=make_fake_ldap())
+        u_adm, st, _ = auth.authenticate("admin1", "adminpass", client_ip="10.0.0.1")
+        self.assertEqual(st, 200)
+        self.assertEqual(u_adm.role, "admin")  # type: ignore[union-attr]
+
+        u_stud, st, err = auth.authenticate("student1", "studpass", client_ip="10.0.0.1")
+        self.assertIsNone(u_stud)
+        self.assertEqual(st, 403)
+        self.assertEqual(err, "not_authorized_role")
+
+        # 5 failures trigger 429 rate limit
+        for _ in range(5):
+            _, st_fail, _ = auth.authenticate("teacher1", "wrong", client_ip="10.0.0.9")
+            self.assertEqual(st_fail, 401)
+        _, st_rl, err_rl = auth.authenticate("teacher1", "teachpass", client_ip="10.0.0.9")
+        self.assertEqual(st_rl, 429)
+        self.assertEqual(err_rl, "too_many_attempts")
+
+    def test_portal_i18n_key_parity(self) -> None:
+        en = json.loads((REPO_ROOT / "server" / "portal" / "i18n" / "en.json").read_text(encoding="utf-8"))
+        es = json.loads((REPO_ROOT / "server" / "portal" / "i18n" / "es.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(en.keys()), set(es.keys()))
+
+
+class TestLabwatchHTTPServer(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.agent_token = "labwatch-agent-secret-token"
+        tok_path = self.base / "agent.token"
+        tok_path.write_text(self.agent_token + "\n", encoding="utf-8")
+
+        self.cfg = LabwatchConfig(
+            org_name="Test Academy",
+            domain="ad.example.internal",
+            bind_host="127.0.0.1",
+            port=0,
+            tls_enabled=False,
+            agent_token_file=str(tok_path),
+            session_secret_file=str(self.base / "session.secret"),
+            rooms_file=str(self.base / "rooms.json"),
+            state_dir=str(self.base / "state"),
+            screens_dir=str(self.base / "screens"),
+            audit_log=str(self.base / "audit.jsonl"),
+        )
+        self.wol_calls: list[tuple[str, str]] = []
+        rooms = RoomManager(self.cfg.rooms_file, self.cfg.state_dir)
+        rooms.upsert_room({
+            "id": "lab1", "name": "Lab 1", "match_type": "ou",
+            "match_value": "OU=Lab1,OU=Workstations", "allowed_groups": ["lab1-teachers"],
+        })
+        rooms.upsert_room({
+            "id": "lab2", "name": "Lab 2", "match_type": "ou",
+            "match_value": "OU=Lab2,OU=Workstations", "allowed_groups": ["lab2-teachers"],
+        })
+
+        self.ctx = LabwatchContext(
+            self.cfg,
+            core_client=FakeCoreClient(),  # type: ignore[arg-type]
+            rooms=rooms,
+            screens=ScreenStore(self.cfg.screens_dir),
+            auth=ADAuthenticator(self.cfg, ldap_runner=make_fake_ldap()),
+            wol_sender=lambda mac, broadcast="255.255.255.255": self.wol_calls.append((mac, broadcast)) or True,
+        )
+        self.srv = create_server(self.cfg, self.ctx)
+        self.port = self.srv.server_address[1]
+        self.thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.thread.join(timeout=3)
+        self.tmp.cleanup()
+
+    def _req(self, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = dict(headers or {})
+        payload = None
+        if isinstance(body, (dict, list)):
+            payload = json.dumps(body).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+        elif isinstance(body, bytes):
+            payload = body
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_hdrs = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        return resp.status, resp_hdrs, raw
+
+    def _login(self, user: str, pw: str) -> tuple[str, str]:
+        st, hdrs, raw = self._req("POST", "/api/v1/auth/login", {"username": user, "password": pw})
+        self.assertEqual(st, 200)
+        data = json.loads(raw.decode("utf-8"))
+        cookie = hdrs["set-cookie"].split(";", 1)[0]
+        return cookie, data["csrf_token"]
+
+    def test_end_to_end_multi_room_isolation_csrf_wol_and_poweroff(self) -> None:
+        # 1. Public health + portal HTML
+        st, _, raw = self._req("GET", "/api/v1/health")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["service"], "labwatch")
+        st_html, _, html = self._req("GET", "/")
+        self.assertEqual(st_html, 200)
+        self.assertIn(b"LabWatch", html)
+
+        # 2. Agent API rejects missing token, accepts valid token
+        st, _, _ = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01")
+        self.assertEqual(st, 401)
+        agent_hdr = {"X-Labwatch-Token": self.agent_token}
+        st, _, _ = self._req("POST", "/api/v1/agent/heartbeat", {"host": "LAB1-PC01", "active_user": "student1"}, agent_hdr)
+        self.assertEqual(st, 200)
+        st, _, _ = self._req("POST", "/api/v1/agent/screen?host=LAB1-PC01", b"\xff\xd8\xff\xe0" + b"\x11" * 32, agent_hdr)
+        self.assertEqual(st, 200)
+
+        # 3. Teacher1 logs in -> sees ONLY Lab 1 (not Lab 2)
+        cookie, csrf = self._login("teacher1", "teachpass")
+        st, _, raw = self._req("GET", "/api/v1/rooms", headers={"Cookie": cookie})
+        self.assertEqual(st, 200)
+        room_ids = [r["id"] for r in json.loads(raw)["rooms"]]
+        self.assertIn("lab1", room_ids)
+        self.assertNotIn("lab2", room_ids)
+
+        # 4. CSRF required on mutations
+        st, _, _ = self._req("POST", "/api/v1/rooms/lab1/mode", {"mode": "exam"}, {"Cookie": cookie})
+        self.assertEqual(st, 403)
+
+        # 5. Teacher1 cannot touch Lab 2 (room isolation -> 403)
+        st, _, _ = self._req("POST", "/api/v1/rooms/lab2/mode", {"mode": "exam"}, {"Cookie": cookie, "X-CSRF-Token": csrf})
+        self.assertEqual(st, 403)
+
+        # 6. Teacher1 enables Exam mode on Lab 1 -> reflected in agent policy
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab1/mode",
+            {"mode": "exam", "exam_allowlist": ["moodle.school.edu"], "mute_speakers": True},
+            {"Cookie": cookie, "X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
+        pol = json.loads(raw)
+        self.assertEqual(pol["mode"], "exam")
+        self.assertEqual(pol["exam_allowlist"], ["moodle.school.edu"])
+        self.assertTrue(pol["mute_speakers"])
+        # Lab 2 remains untouched (normal)
+        st, _, raw2 = self._req("GET", "/api/v1/agent/policy?host=LAB2-PC01", headers=agent_hdr)
+        self.assertEqual(json.loads(raw2)["mode"], "normal")
+
+        # 7. Teacher1 can fetch Lab 1 live screen
+        st, _, jpg = self._req("GET", "/api/v1/screens/LAB1-PC01.jpg", headers={"Cookie": cookie})
+        self.assertEqual(st, 200)
+        self.assertTrue(jpg.startswith(b"\xff\xd8\xff"))
+
+        # 8. Wake-on-LAN sends Magic Packet using Core inventory MAC
+        st, _, raw = self._req("POST", "/api/v1/rooms/lab1/wol", {}, {"Cookie": cookie, "X-CSRF-Token": csrf})
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["sent"], ["LAB1-PC01"])
+        self.assertEqual(self.wol_calls[0][0], "AA:BB:CC:DD:EE:01")
+
+        # 9. Poweroff requires valid AD password re-verification and clears on ack_poweroff
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab1/poweroff", {"password": "wrong"}, {"Cookie": cookie, "X-CSRF-Token": csrf}
+        )
+        self.assertEqual(st, 403)
+        st, _, raw = self._req(
+            "POST", "/api/v1/rooms/lab1/poweroff", {"password": "teachpass"}, {"Cookie": cookie, "X-CSRF-Token": csrf}
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["queued"], ["LAB1-PC01"])
+
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
+        self.assertTrue(json.loads(raw)["poweroff"])
+
+        # Agent acknowledges poweroff -> cleared
+        st, _, _ = self._req("POST", "/api/v1/agent/heartbeat", {"host": "LAB1-PC01", "ack_poweroff": True}, agent_hdr)
+        self.assertEqual(st, 200)
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
+        self.assertFalse(json.loads(raw)["poweroff"])
+
+
+if __name__ == "__main__":
+    unittest.main()

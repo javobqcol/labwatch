@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LabWatch — Teacher Portal</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Login View -->
+  <main id="login_view" class="login-wrap">
+    <div class="login-card">
+      <div class="login-head">
+        <div class="brand-badge">LW</div>
+        <h1 id="login_org">LabWatch</h1>
+        <p id="login_sub" class="muted" data-i18n="login_subtitle">Classroom Monitoring &amp; Control · Active Directory Sign-In</p>
+      </div>
+      <form id="login_form" class="stack">
+        <label>
+          <span data-i18n="fld_username">Username</span>
+          <input id="login_user" type="text" autocomplete="username" required placeholder="teacher.name">
+        </label>
+        <label>
+          <span data-i18n="fld_password">Password</span>
+          <input id="login_pass" type="password" autocomplete="current-password" required placeholder="••••••••">
+        </label>
+        <button type="submit" class="btn primary full" data-i18n="btn_signin">Sign In</button>
+        <p id="login_err" class="err-text is-hidden"></p>
+      </form>
+      <div class="login-foot">
+        <select id="login_lang" class="lang-select" aria-label="Language">
+          <option value="auto">Auto</option>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+        </select>
+      </div>
+    </div>
+  </main>
+
+  <!-- Main Portal View -->
+  <div id="portal_view" class="is-hidden">
+    <header class="topbar">
+      <div class="top-left">
+        <div class="brand-badge sm">LW</div>
+        <div>
+          <h1 id="portal_title">LabWatch</h1>
+          <div id="portal_domain" class="sub"></div>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <select id="room_select" class="room-select" aria-label="Room"></select>
+        <button id="btn_manage_rooms" class="btn sm is-hidden" type="button" data-i18n="btn_manage_rooms">Manage Rooms</button>
+        <select id="portal_lang" class="lang-select" aria-label="Language">
+          <option value="auto">Auto</option>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+        </select>
+        <span id="user_pill" class="user-pill"></span>
+        <button id="btn_logout" class="btn sm" type="button" data-i18n="btn_logout">Sign Out</button>
+      </div>
+    </header>
+
+    <section class="controls-bar">
+      <div class="mode-group">
+        <button id="btn_mode_normal" class="btn mode-btn" type="button" data-mode="normal" data-i18n="mode_normal">Normal</button>
+        <button id="btn_mode_exam" class="btn mode-btn" type="button" data-mode="exam" data-i18n="mode_exam">Exam Mode</button>
+        <button id="btn_mode_attention" class="btn mode-btn" type="button" data-mode="attention" data-i18n="mode_attention">Attention</button>
+      </div>
+
+      <div class="action-group">
+        <label class="chk-pill">
+          <input id="chk_mute" type="checkbox">
+          <span data-i18n="lbl_mute">Mute Speakers</span>
+        </label>
+        <button id="btn_wol_room" class="btn sm" type="button" data-i18n="btn_wol_room">Wake Room (WoL)</button>
+        <button id="btn_poweroff_room" class="btn danger sm" type="button" data-i18n="btn_poweroff_room">Power Off Room</button>
+      </div>
+    </section>
+
+    <section id="exam_panel" class="sub-panel is-hidden">
+      <div class="sub-panel-inner">
+        <label class="grow">
+          <span data-i18n="lbl_exam_allowlist">Allowed URLs during Exam Mode (one per line or comma-separated)</span>
+          <textarea id="txt_allowlist" rows="2" placeholder="moodle.school.edu, docs.python.org"></textarea>
+        </label>
+        <button id="btn_apply_exam" class="btn primary" type="button" data-i18n="btn_apply_exam">Apply Exam Rules</button>
+      </div>
+    </section>
+
+    <section id="attention_panel" class="sub-panel is-hidden">
+      <div class="sub-panel-inner">
+        <label class="grow">
+          <span data-i18n="lbl_attention_msg">Message shown on locked screens (optional)</span>
+          <input id="txt_attention_msg" type="text" data-i18n-ph="ph_attention_msg" placeholder="Please look at the front of the classroom.">
+        </label>
+        <button id="btn_apply_attention" class="btn danger" type="button" data-i18n="btn_apply_attention">Lock Classroom</button>
+      </div>
+    </section>
+
+    <section class="stats-bar">
+      <span id="room_stats" class="muted"></span>
+      <span id="room_mode_badge" class="badge"></span>
+    </section>
+
+    <main id="hosts_grid" class="hosts-grid"></main>
+  </div>
+
+  <!-- Modal -->
+  <div id="modal_backdrop" class="modal-backdrop is-hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="modal_title"></h2>
+        <button id="modal_close" class="btn sm" type="button">✕</button>
+      </div>
+      <div id="modal_body" class="modal-body"></div>
+      <div id="modal_foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</body>
+</html>

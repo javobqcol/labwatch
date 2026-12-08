@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""SSD-safe RAM (tmpfs) screen thumbnail & live heartbeat store."""
+
+from __future__ import annotations
+
+import os
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+MAX_JPEG_BYTES = 512 * 1024
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
+
+
+def sanitize_host(raw: str) -> str:
+    clean = str(raw or "").split(".", 1)[0].strip().upper()
+    if not clean or not HOST_RE.match(clean):
+        return ""
+    return clean
+
+
+class ScreenStore:
+    """Stores live JPEG thumbnails in tmpfs and tracks per-host heartbeats in memory."""
+
+    def __init__(self, screens_dir: str | Path, *, online_ttl_sec: float = 25.0) -> None:
+        self.screens_dir = Path(screens_dir)
+        self.online_ttl_sec = max(5.0, float(online_ttl_sec))
+        self._lock = threading.RLock()
+        self._heartbeats: dict[str, dict[str, Any]] = {}
+
+    def save_screen(self, host: str, jpeg_bytes: bytes) -> bool:
+        safe = sanitize_host(host)
+        if not safe:
+            return False
+        if not jpeg_bytes or len(jpeg_bytes) > MAX_JPEG_BYTES:
+            return False
+        if not jpeg_bytes.startswith(b"\xff\xd8\xff"):
+            return False
+
+        self.screens_dir.mkdir(parents=True, exist_ok=True)
+        dest = self.screens_dir / f"{safe}.jpg"
+        tmp = self.screens_dir / f".{safe}.{os.getpid()}.{threading.get_ident()}.tmp"
+        tmp.write_bytes(jpeg_bytes)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, dest)
+
+        now = time.time()
+        with self._lock:
+            hb = self._heartbeats.setdefault(safe, {"host": safe})
+            hb["last_screen_ts"] = now
+            hb["last_seen_ts"] = now
+        return True
+
+    def read_screen(self, host: str) -> bytes | None:
+        safe = sanitize_host(host)
+        if not safe:
+            return None
+        path = self.screens_dir / f"{safe}.jpg"
+        if not path.is_file():
+            return None
+        try:
+            return path.read_bytes()
+        except OSError:
+            return None
+
+    def record_heartbeat(
+        self,
+        host: str,
+        *,
+        ip: str = "",
+        active_user: str = "",
+        session_state: str = "sddm",
+        mode: str = "normal",
+        agent_version: str = "",
+    ) -> dict[str, Any]:
+        safe = sanitize_host(host)
+        if not safe:
+            return {}
+        now = time.time()
+        with self._lock:
+            hb = self._heartbeats.setdefault(safe, {"host": safe})
+            hb.update({
+                "host": safe,
+                "ip": ip or hb.get("ip", ""),
+                "active_user": active_user,
+                "session_state": session_state or ("active" if active_user else "sddm"),
+                "mode": mode or "normal",
+                "agent_version": agent_version or hb.get("agent_version", ""),
+                "last_seen_ts": now,
+            })
+            return dict(hb)
+
+    def get_host_status(self, host: str) -> dict[str, Any]:
+        safe = sanitize_host(host)
+        now = time.time()
+        with self._lock:
+            hb = dict(self._heartbeats.get(safe) or {})
+        last_seen = float(hb.get("last_seen_ts") or 0.0)
+        online = bool(last_seen and (now - last_seen) <= self.online_ttl_sec)
+        has_screen = bool(safe and (self.screens_dir / f"{safe}.jpg").is_file() and online)
+        return {
+            "online": online,
+            "active_user": str(hb.get("active_user") or ""),
+            "session_state": str(hb.get("session_state") or ("offline" if not online else "sddm")),
+            "reported_mode": str(hb.get("mode") or "normal"),
+            "has_screen": has_screen,
+            "last_seen_ts": int(last_seen) if last_seen else 0,
+            "last_screen_ts": int(hb.get("last_screen_ts") or 0),
+        }
+
+    def list_known_hosts(self) -> list[str]:
+        with self._lock:
+            return sorted(self._heartbeats.keys())

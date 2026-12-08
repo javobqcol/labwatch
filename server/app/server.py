@@ -1,0 +1,557 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unified HTTPS (:8443) server for labwatch Teacher Portal and workstation agent API."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import hmac
+import json
+import mimetypes
+import ssl
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import CONTRACT_VERSION, LABWATCH_VERSION
+from .auth_ad import ADAuthenticator
+from .config import LabwatchConfig
+from .core_client import CoreContractClient
+from .rooms import RoomManager
+from .screens import MAX_JPEG_BYTES, ScreenStore, sanitize_host
+from .sessions import SessionManager, load_or_create_secret
+from .wol import send_wol
+
+
+class AuditLogger:
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def record(self, action: str, *, actor: str = "", target: str = "", ok: bool = True, ip: str = "", details: dict[str, Any] | None = None) -> None:
+        entry: dict[str, Any] = {
+            "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "action": action,
+            "actor": actor,
+            "target": target,
+            "ok": bool(ok),
+            "source_ip": ip,
+        }
+        if details:
+            entry["details"] = details
+        line = json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n"
+        try:
+            with self._lock:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with open(self.path, "a", encoding="utf-8") as fh:
+                    fh.write(line)
+        except OSError:
+            pass
+
+
+class LabwatchContext:
+    """Shared dependencies for all HTTP request handler threads."""
+
+    def __init__(
+        self,
+        config: LabwatchConfig,
+        *,
+        core_client: CoreContractClient | None = None,
+        rooms: RoomManager | None = None,
+        screens: ScreenStore | None = None,
+        auth: ADAuthenticator | None = None,
+        sessions: SessionManager | None = None,
+        audit: AuditLogger | None = None,
+        wol_sender=send_wol,
+    ) -> None:
+        self.config = config
+        self.core = core_client or CoreContractClient(config)
+        self.rooms = rooms or RoomManager(config.rooms_file, config.state_dir)
+        self.screens = screens or ScreenStore(config.screens_dir)
+        self.auth = auth or ADAuthenticator(config)
+        secret = load_or_create_secret(config.session_secret_file)
+        self.sessions = sessions or SessionManager(secret, ttl_sec=config.session_ttl_sec, secure_cookie=config.tls_enabled)
+        self.audit = audit or AuditLogger(config.audit_log)
+        self.wol_sender = wol_sender
+
+    def read_agent_token(self) -> str:
+        p = Path(self.config.agent_token_file)
+        if p.is_file():
+            try:
+                return p.read_text(encoding="utf-8").strip()
+            except OSError:
+                return ""
+        return ""
+
+    def verify_agent_token(self, provided: str) -> bool:
+        expected = self.read_agent_token()
+        if not expected:
+            return False
+        return hmac.compare_digest(str(provided or "").strip(), expected)
+
+    def build_room_view(self, room: dict[str, Any], catalog: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """Combine Core host catalog + live screen heartbeats for a single room."""
+        known = set(catalog.keys()) | set(self.screens.list_known_hosts())
+        hosts_out: list[dict[str, Any]] = []
+        for h_name in sorted(known):
+            meta = catalog.get(h_name) or {
+                "host": h_name, "ou_rel": "", "ad_enabled": True, "ip": "", "mac": "", "distro": "", "active_user": "",
+            }
+            owner_room = self.rooms.resolve_host_room(h_name, meta.get("ou_rel", ""))
+            if owner_room["id"] != room["id"]:
+                continue
+            live = self.screens.get_host_status(h_name)
+            override = (room.get("host_overrides") or {}).get(h_name) or {}
+            eff_mode = override.get("mode") or room.get("mode") or "normal"
+            hosts_out.append({
+                "host": h_name,
+                "ou_rel": meta.get("ou_rel", ""),
+                "ip": meta.get("ip", "") or live.get("ip", ""),
+                "mac": meta.get("mac", ""),
+                "distro": meta.get("distro", ""),
+                "ad_enabled": bool(meta.get("ad_enabled", True)),
+                "online": live["online"],
+                "active_user": live["active_user"] or meta.get("active_user", ""),
+                "session_state": live["session_state"],
+                "effective_mode": eff_mode,
+                "override": override,
+                "has_screen": live["has_screen"],
+                "last_seen_ts": live["last_seen_ts"],
+                "last_screen_ts": live["last_screen_ts"],
+                "pending_poweroff": h_name in (room.get("pending_poweroff") or []),
+            })
+        return {**room, "hosts": hosts_out}
+
+
+class LabwatchHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+    def __init__(self, server_address: tuple[str, int], ctx: LabwatchContext) -> None:
+        self.ctx = ctx
+        super().__init__(server_address, LabwatchRequestHandler)
+
+
+class LabwatchRequestHandler(BaseHTTPRequestHandler):
+    server: LabwatchHTTPServer
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        return
+
+    def _client_ip(self) -> str:
+        return self.client_address[0] if self.client_address else ""
+
+    def _send_json(self, payload: Any, status: int = 200, extra_headers: dict[str, str] | None = None) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_bytes(self, blob: bytes, content_type: str, status: int = 200, cache_control: str = "no-store") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(blob)))
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(blob)
+
+    def _read_body(self, max_bytes: int = 256 * 1024) -> bytes | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json({"ok": False, "error": "invalid_content_length"}, 400)
+            return None
+        if length < 0 or length > max_bytes:
+            self._send_json({"ok": False, "error": "payload_too_large"}, 413)
+            return None
+        return self.rfile.read(length) if length > 0 else b""
+
+    def _read_json(self) -> dict[str, Any] | None:
+        raw = self._read_body(256 * 1024)
+        if raw is None:
+            return None
+        try:
+            data = json.loads(raw.decode("utf-8") if raw else "{}")
+        except Exception:
+            self._send_json({"ok": False, "error": "invalid_json"}, 400)
+            return None
+        if not isinstance(data, dict):
+            self._send_json({"ok": False, "error": "invalid_json"}, 400)
+            return None
+        return data
+
+    def _require_session(self, *, require_csrf: bool = False, admin_only: bool = False) -> dict[str, Any] | None:
+        tok = SessionManager.extract_cookie(self.headers.get("Cookie", ""))
+        sess = self.server.ctx.sessions.verify_token(tok)
+        if not sess:
+            self._send_json({"ok": False, "error": "unauthorized"}, 401)
+            return None
+        if require_csrf:
+            csrf_hdr = (self.headers.get("X-CSRF-Token") or "").strip()
+            if not csrf_hdr or not hmac.compare_digest(csrf_hdr, str(sess.get("csrf") or "")):
+                self._send_json({"ok": False, "error": "csrf_invalid"}, 403)
+                return None
+        if admin_only and sess.get("role") != "admin":
+            self._send_json({"ok": False, "error": "admin_required"}, 403)
+            return None
+        return sess
+
+    def _require_agent(self) -> bool:
+        tok = self.headers.get("X-Labwatch-Token") or self.headers.get("X-API-Token") or ""
+        if not self.server.ctx.verify_agent_token(tok):
+            self._send_json({"ok": False, "error": "invalid_agent_token"}, 401)
+            return False
+        return True
+
+    def _serve_portal_file(self, rel_path: str) -> None:
+        portal_root = Path(self.server.ctx.config.portal_dir).resolve()
+        clean = rel_path.lstrip("/") or "index.html"
+        target = (portal_root / clean).resolve()
+        if not str(target).startswith(str(portal_root)) or not target.is_file():
+            self._send_json({"ok": False, "error": "not_found"}, 404)
+            return
+        ctype, _ = mimetypes.guess_type(str(target))
+        self._send_bytes(target.read_bytes(), ctype or "application/octet-stream", cache_control="no-cache")
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        ctx = self.server.ctx
+
+        if path == "/api/v1/health":
+            self._send_json({
+                "ok": True,
+                "service": "labwatch",
+                "version": LABWATCH_VERSION,
+                "contract_version": CONTRACT_VERSION,
+                "domain": ctx.config.domain,
+                "org_name": ctx.config.org_name,
+            })
+            return
+
+        if path == "/api/v1/auth/me":
+            sess = self._require_session()
+            if not sess:
+                return
+            self._send_json({
+                "ok": True,
+                "user": {
+                    "username": sess["u"],
+                    "display_name": sess["name"],
+                    "role": sess["role"],
+                    "groups": sess.get("groups", []),
+                },
+                "csrf_token": sess["csrf"],
+                "org_name": ctx.config.org_name,
+                "domain": ctx.config.domain,
+            })
+            return
+
+        if path == "/api/v1/agent/policy":
+            if not self._require_agent():
+                return
+            host = sanitize_host(qs.get("host", [""])[0])
+            if not host:
+                self._send_json({"ok": False, "error": "missing_host"}, 400)
+                return
+            catalog = ctx.core.get_host_catalog()
+            host_ou = (catalog.get(host) or {}).get("ou_rel", "")
+            self._send_json(ctx.rooms.evaluate_host_policy(host, host_ou))
+            return
+
+        if path == "/api/v1/rooms":
+            sess = self._require_session()
+            if not sess:
+                return
+            catalog = ctx.core.get_host_catalog()
+            user_groups = set(sess.get("groups") or [])
+            visible = [
+                ctx.build_room_view(r, catalog)
+                for r in ctx.rooms.list_rooms()
+                if ctx.rooms.user_can_access_room(sess["role"], user_groups, r)
+            ]
+            self._send_json({"ok": True, "rooms": visible})
+            return
+
+        if path == "/api/v1/core/ous":
+            sess = self._require_session(admin_only=True)
+            if not sess:
+                return
+            self._send_json({"ok": True, "ous": ctx.core.get_ous()})
+            return
+
+        if path.startswith("/api/v1/screens/") and path.endswith(".jpg"):
+            sess = self._require_session()
+            if not sess:
+                return
+            host = sanitize_host(unquote(path[len("/api/v1/screens/") : -4]))
+            if not host:
+                self._send_json({"ok": False, "error": "invalid_host"}, 400)
+                return
+            catalog = ctx.core.get_host_catalog()
+            room = ctx.rooms.resolve_host_room(host, (catalog.get(host) or {}).get("ou_rel", ""))
+            if not ctx.rooms.user_can_access_room(sess["role"], set(sess.get("groups") or []), room):
+                self._send_json({"ok": False, "error": "forbidden"}, 403)
+                return
+            blob = ctx.screens.read_screen(host)
+            if not blob:
+                self._send_json({"ok": False, "error": "not_found"}, 404)
+                return
+            self._send_bytes(blob, "image/jpeg", cache_control="no-store")
+            return
+
+        if not path.startswith("/api/"):
+            self._serve_portal_file("index.html" if path == "/" else path)
+            return
+
+        self._send_json({"ok": False, "error": "not_found"}, 404)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        ctx = self.server.ctx
+
+        # 1. Portal Authentication
+        if path == "/api/v1/auth/login":
+            body = self._read_json()
+            if body is None:
+                return
+            username = str(body.get("username") or "").strip()
+            password = str(body.get("password") or "")
+            extra_groups: set[str] = set()
+            for r in ctx.rooms.list_rooms():
+                extra_groups.update(r.get("allowed_groups") or [])
+            user, status, err = ctx.auth.authenticate(
+                username, password, client_ip=self._client_ip(), extra_room_groups=extra_groups,
+            )
+            if not user:
+                ctx.audit.record("auth.login", actor=username, ok=False, ip=self._client_ip(), details={"error": err})
+                self._send_json({"ok": False, "error": err}, status)
+                return
+            tok, sess = ctx.sessions.create_session(
+                username=user.username, display_name=user.display_name, role=user.role, groups=user.groups,
+            )
+            ctx.audit.record("auth.login", actor=user.username, ok=True, ip=self._client_ip(), details={"role": user.role})
+            self._send_json(
+                {
+                    "ok": True,
+                    "user": {"username": user.username, "display_name": user.display_name, "role": user.role},
+                    "csrf_token": sess["csrf"],
+                },
+                200,
+                extra_headers={"Set-Cookie": ctx.sessions.build_set_cookie(tok)},
+            )
+            return
+
+        if path == "/api/v1/auth/logout":
+            self._send_json({"ok": True}, 200, extra_headers={"Set-Cookie": ctx.sessions.build_clear_cookie()})
+            return
+
+        # 2. Workstation Agent Endpoints
+        if path == "/api/v1/agent/heartbeat":
+            if not self._require_agent():
+                return
+            body = self._read_json()
+            if body is None:
+                return
+            host = sanitize_host(str(body.get("host") or ""))
+            if not host:
+                self._send_json({"ok": False, "error": "missing_host"}, 400)
+                return
+            if body.get("ack_poweroff"):
+                ctx.rooms.ack_poweroff(host)
+            hb = ctx.screens.record_heartbeat(
+                host,
+                ip=self._client_ip(),
+                active_user=str(body.get("active_user") or ""),
+                session_state=str(body.get("session_state") or ""),
+                mode=str(body.get("mode") or "normal"),
+                agent_version=str(body.get("agent_version") or ""),
+            )
+            self._send_json({"ok": True, "heartbeat": hb})
+            return
+
+        if path == "/api/v1/agent/screen":
+            if not self._require_agent():
+                return
+            host = sanitize_host(qs.get("host", [""])[0] or self.headers.get("X-Labwatch-Host", ""))
+            if not host:
+                self._send_json({"ok": False, "error": "missing_host"}, 400)
+                return
+            blob = self._read_body(MAX_JPEG_BYTES)
+            if blob is None:
+                return
+            if not ctx.screens.save_screen(host, blob):
+                self._send_json({"ok": False, "error": "invalid_jpeg"}, 400)
+                return
+            self._send_json({"ok": True, "host": host, "bytes": len(blob)})
+            return
+
+        # 3. Teacher / Admin Portal Mutations (require session + CSRF)
+        if path == "/api/v1/rooms":
+            sess = self._require_session(require_csrf=True, admin_only=True)
+            if not sess:
+                return
+            body = self._read_json()
+            if body is None:
+                return
+            room = ctx.rooms.upsert_room(body)
+            ctx.audit.record("room.upsert", actor=sess["u"], target=room["id"], ok=True, ip=self._client_ip())
+            self._send_json({"ok": True, "room": room})
+            return
+
+        parts = [p for p in path.split("/") if p]
+        # /api/v1/rooms/<room_id>/<action>[/...]
+        if len(parts) >= 5 and parts[:3] == ["api", "v1", "rooms"]:
+            sess = self._require_session(require_csrf=True)
+            if not sess:
+                return
+            room_id = unquote(parts[3])
+            action = parts[4]
+            room = ctx.rooms.get_room(room_id)
+            if not room:
+                self._send_json({"ok": False, "error": "room_not_found"}, 404)
+                return
+            if not ctx.rooms.user_can_access_room(sess["role"], set(sess.get("groups") or []), room):
+                self._send_json({"ok": False, "error": "forbidden"}, 403)
+                return
+            body = self._read_json()
+            if body is None:
+                return
+
+            if action == "mode":
+                try:
+                    st = ctx.rooms.set_room_mode(
+                        room_id,
+                        mode=str(body.get("mode") or "normal"),
+                        exam_allowlist=body.get("exam_allowlist"),
+                        mute_speakers=body.get("mute_speakers"),
+                        message=body.get("message"),
+                        actor=sess["u"],
+                    )
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 400)
+                    return
+                ctx.audit.record("room.mode", actor=sess["u"], target=room_id, ok=True, ip=self._client_ip(), details={"mode": st["mode"]})
+                self._send_json({"ok": True, "state": st})
+                return
+
+            if action == "hosts" and len(parts) == 7 and parts[6] == "override":
+                host = sanitize_host(unquote(parts[5]))
+                if not host:
+                    self._send_json({"ok": False, "error": "invalid_host"}, 400)
+                    return
+                try:
+                    ov = ctx.rooms.set_host_override(
+                        room_id, host, mode=body.get("mode"), message=body.get("message"), actor=sess["u"],
+                    )
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 400)
+                    return
+                ctx.audit.record("host.override", actor=sess["u"], target=f"{room_id}:{host}", ok=True, ip=self._client_ip())
+                self._send_json({"ok": True, "host_overrides": ov})
+                return
+
+            if action == "wol":
+                catalog = ctx.core.get_host_catalog()
+                view = ctx.build_room_view(room, catalog)
+                req_hosts = body.get("hosts")
+                wanted = {sanitize_host(h) for h in req_hosts} if isinstance(req_hosts, list) and req_hosts else None
+                bcast = room.get("wol_broadcast") or ctx.config.wol_broadcast
+                sent, skipped = [], []
+                for h_info in view["hosts"]:
+                    if wanted is not None and h_info["host"] not in wanted:
+                        continue
+                    mac = h_info.get("mac") or ""
+                    if not mac:
+                        skipped.append(h_info["host"])
+                        continue
+                    try:
+                        ctx.wol_sender(mac, broadcast=bcast)
+                        sent.append(h_info["host"])
+                    except Exception:
+                        skipped.append(h_info["host"])
+                ctx.audit.record("room.wol", actor=sess["u"], target=room_id, ok=True, ip=self._client_ip(), details={"sent": len(sent)})
+                self._send_json({"ok": True, "sent": sent, "skipped": skipped})
+                return
+
+            if action == "poweroff":
+                password = str(body.get("password") or "")
+                if not ctx.auth.verify_credentials(sess["u"], password):
+                    ctx.audit.record("room.poweroff", actor=sess["u"], target=room_id, ok=False, ip=self._client_ip(), details={"reason": "bad_password"})
+                    self._send_json({"ok": False, "error": "password_verification_failed"}, 403)
+                    return
+                catalog = ctx.core.get_host_catalog()
+                view = ctx.build_room_view(room, catalog)
+                room_host_names = {h["host"] for h in view["hosts"]}
+                req_hosts = body.get("hosts")
+                if isinstance(req_hosts, list) and req_hosts:
+                    targets = [sanitize_host(h) for h in req_hosts if sanitize_host(h) in room_host_names]
+                else:
+                    targets = sorted(room_host_names)
+                queued = ctx.rooms.queue_poweroff(room_id, targets, actor=sess["u"])
+                ctx.audit.record("room.poweroff", actor=sess["u"], target=room_id, ok=True, ip=self._client_ip(), details={"hosts": queued})
+                self._send_json({"ok": True, "queued": queued})
+                return
+
+        self._send_json({"ok": False, "error": "not_found"}, 404)
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        parts = [p for p in parsed.path.split("/") if p]
+        ctx = self.server.ctx
+
+        if len(parts) == 4 and parts[:3] == ["api", "v1", "rooms"]:
+            sess = self._require_session(require_csrf=True, admin_only=True)
+            if not sess:
+                return
+            room_id = unquote(parts[3])
+            deleted = ctx.rooms.delete_room(room_id)
+            ctx.audit.record("room.delete", actor=sess["u"], target=room_id, ok=deleted, ip=self._client_ip())
+            self._send_json({"ok": deleted}, 200 if deleted else 404)
+            return
+
+        self._send_json({"ok": False, "error": "not_found"}, 404)
+
+
+def create_server(config: LabwatchConfig, ctx: LabwatchContext | None = None) -> LabwatchHTTPServer:
+    srv = LabwatchHTTPServer((config.bind_host, config.port), ctx or LabwatchContext(config))
+    if config.tls_enabled:
+        ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ssl_ctx.load_cert_chain(certfile=config.tls_cert, keyfile=config.tls_key)
+        srv.socket = ssl_ctx.wrap_socket(srv.socket, server_side=True)
+    return srv
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="labwatch unified HTTPS Teacher Portal & Agent API server")
+    parser.add_argument("--config", default=None, help="Path to /etc/labwatch/server.conf")
+    args = parser.parse_args()
+    cfg = LabwatchConfig.from_files(args.config)
+    srv = create_server(cfg)
+    proto = "https" if cfg.tls_enabled else "http"
+    print(f"labwatch-server v{LABWATCH_VERSION} listening on {proto}://{cfg.bind_host}:{cfg.port}", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
