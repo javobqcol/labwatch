@@ -30,6 +30,7 @@ Options:
   --ssh-pass <pass>   SSH / sudo password (prompted if omitted)
   --server-url <url>  Override LabWatch HTTPS :8443 URL
   --fetch-creds       Download /etc/labwatch/agent.token from server into client/
+  --uninstall         Uninstall labwatch-agent cleanly from target workstations
   -h, --help          Show this help
 EOF_USAGE
 }
@@ -62,6 +63,7 @@ _run_auth() {
 HOSTS_ARG=""
 SUDO_PASS=""
 DO_FETCH=0
+DO_UNINSTALL=0
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -70,6 +72,7 @@ while [ "$#" -gt 0 ]; do
         --ssh-pass)   SUDO_PASS="$2"; shift 2 ;;
         --server-url) SERVER_URL="$2"; shift 2 ;;
         --fetch-creds) DO_FETCH=1; shift ;;
+        --uninstall)  DO_UNINSTALL=1; shift ;;
         -h|--help)    usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -85,7 +88,7 @@ if [ -z "$HOSTS_ARG" ]; then
     exit 1
 fi
 
-if [ ! -r "${CLIENT_DIR}/agent.token" ]; then
+if [ "$DO_UNINSTALL" = "0" ] && [ ! -r "${CLIENT_DIR}/agent.token" ]; then
     echo "⚠ ${CLIENT_DIR}/agent.token not found. Run './client/deploy.sh --fetch-creds' first." >&2
 fi
 
@@ -98,13 +101,18 @@ AGENT_TGZ=$(mktemp /tmp/labwatch_agent_XXXXXX.tar.gz)
 TASK_SCRIPT=$(mktemp /tmp/labwatch_install_XXXXXX.sh)
 trap 'rm -f "$AGENT_TGZ" "$TASK_SCRIPT"' EXIT
 
-tar -C "$CLIENT_DIR" -czf "$AGENT_TGZ" agent
-{
-    echo '#!/usr/bin/env bash'
-    echo 'set -euo pipefail'
-    payload_install_labwatch_agent
-} > "$TASK_SCRIPT"
-chmod 0700 "$TASK_SCRIPT"
+if [ "$DO_UNINSTALL" = "1" ]; then
+    cp "${CLIENT_DIR}/uninstall.sh" "$TASK_SCRIPT"
+    chmod 0700 "$TASK_SCRIPT"
+else
+    tar -C "$CLIENT_DIR" -czf "$AGENT_TGZ" agent
+    {
+        echo '#!/usr/bin/env bash'
+        echo 'set -euo pipefail'
+        payload_install_labwatch_agent
+    } > "$TASK_SCRIPT"
+    chmod 0700 "$TASK_SCRIPT"
+fi
 
 SSH_OPTS=(-o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new)
 IFS=',' read -r -a HOSTS <<< "$HOSTS_ARG"
@@ -114,6 +122,20 @@ for h in "${HOSTS[@]}"; do
     h=$(printf '%s' "$h" | tr -d '[:space:]')
     [ -n "$h" ] || continue
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    if [ "$DO_UNINSTALL" = "1" ]; then
+        echo "▶ [$h] Uninstalling labwatch-agent..."
+        if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$TASK_SCRIPT" "${SSH_USER}@${h}:/tmp/labwatch_uninstall.sh"; then
+            echo "✘ [$h] SCP failed for uninstaller script." >&2; FAILED=$((FAILED + 1)); continue
+        fi
+        _rcmd="set -e; IFS= read -r _P; trap 'rm -f /tmp/labwatch_uninstall.sh 2>/dev/null || true' EXIT; chmod 0700 /tmp/labwatch_uninstall.sh; printf '%s\n' \"\$_P\" | sudo -S -p '' bash -c 'exec bash \"\$1\" --yes </dev/null' _ /tmp/labwatch_uninstall.sh"
+        if printf '%s\n' "$SUDO_PASS" | _run_auth "$SUDO_PASS" ssh -T "${SSH_OPTS[@]}" "${SSH_USER}@${h}" "$_rcmd"; then
+            echo "✔ [$h] labwatch-agent uninstalled."
+        else
+            echo "✘ [$h] Uninstall failed." >&2
+            FAILED=$((FAILED + 1))
+        fi
+        continue
+    fi
     echo "▶ [$h] Deploying labwatch-agent..."
     if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$AGENT_TGZ" "${SSH_USER}@${h}:/tmp/labwatch-agent.tar.gz"; then
         echo "✘ [$h] SCP failed for tarball." >&2; FAILED=$((FAILED + 1)); continue

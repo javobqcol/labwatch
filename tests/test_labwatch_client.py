@@ -104,6 +104,27 @@ class TestLabwatchClientHooks(unittest.TestCase):
         self.assertNotIn("PartOf=graphical-session.target", svc_block)
         self.assertIn("PartOf=graphical-session.target", tmr_block)
 
+    def test_client_uninstall_removes_only_labwatch_hooks(self) -> None:
+        """client/uninstall.sh must clean all 5 labwatch hooks and never remove Core-owned files."""
+        uninstall = (REPO_ROOT / "client" / "uninstall.sh").read_text(encoding="utf-8")
+        for expected in (
+            "/etc/linux-ad-gpo/xdg-layers.d/20-labwatch.conf",
+            "/etc/opt/chrome/policies/managed/20-labwatch.json",
+            "/run/linux-ad-gpo/firefox-policies.d/20-labwatch.json",
+            "linux-ad-gpo-merge-firefox",
+            "*.labwatch",
+            "/etc/polkit-1/rules.d/20-labwatch-usb.rules",
+            "/run/linux-ad-gpo/inventory.d/labwatch.json",
+        ):
+            self.assertIn(expected, uninstall)
+        for forbidden_rm in (
+            "rm -f /etc/linux-ad-gpo/xdg-layers.d/50-core.conf",
+            "rm -f /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules",
+            "10-linux-ad-gpo.json",
+            "10-core.json",
+        ):
+            self.assertNotIn(forbidden_rm, uninstall)
+
 
 if __name__ == "__main__":
     unittest.main()

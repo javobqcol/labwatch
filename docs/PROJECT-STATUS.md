@@ -3,7 +3,7 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-14
-- **Active milestone:** v2.0.x polish & v2.1 planning — Added Contract v1 school `wizard_presets` (`classroom-students`, `classroom-teachers`, `classroom-workstations`) + `health_url` in `/etc/linux-ad-gpo/extensions.d/labwatch.json` via `app.manifest`, aligned server/agent version to `2.0.0`, deployed & verified live on `v2-dc01` (`dc01.ad.qlman.internal`, 10.10.0.10) with `gpo-wizard` loading all 7 presets (4 Core + 3 LabWatch)
+- **Active milestone:** v2.0.x polish & v2.1 prep — Added Contract v1 school `wizard_presets` + `health_url` via `app.manifest`, aligned `2.0.0` version, added clean Contract v1 `server/uninstall.sh` + `client/uninstall.sh` (`deploy.sh --uninstall`), deployed & verified live on `v2-dc01` (`dc01.ad.qlman.internal`, 10.10.0.10) with `gpo-wizard` loading all 7 presets (4 Core + 3 LabWatch) and 11/11 unit tests passing
 - **Next agreed milestone:** LabWatch v2.1 P1 items (see `docs/BACKLOG.md`: interactive remote control feasibility check on Wayland/KWin, offline-first folder sync, classroom printing control)
 
 ---

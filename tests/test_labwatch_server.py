@@ -192,6 +192,19 @@ class TestLabwatchComponents(unittest.TestCase):
             health_url="https://127.0.0.1:8443/api/v1/health",
         ))
 
+    def test_server_uninstall_script_contract_v1_cleanup(self) -> None:
+        uninstall = (REPO_ROOT / "server" / "uninstall.sh").read_text(encoding="utf-8")
+        for expected in (
+            "labwatch-server.service",
+            "run-labwatch-screens.mount",
+            "/etc/linux-ad-gpo/extensions.d/labwatch.json",
+            "linux-ad-gpo-token revoke labwatch-server",
+            "apply-classroom-preset.sh --clean",
+            "--purge",
+        ):
+            self.assertIn(expected, uninstall)
+        self.assertNotIn("/etc/linux-ad-gpo/server.conf", uninstall)
+
 
 class TestLabwatchHTTPServer(unittest.TestCase):
     def setUp(self) -> None:

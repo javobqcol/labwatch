@@ -94,6 +94,9 @@ if [ -d "${SCRIPT_DIR}/scripts" ]; then
     cp -a "${SCRIPT_DIR}/scripts" /opt/labwatch/server/scripts
     chmod 0755 /opt/labwatch/server/scripts/*.sh 2>/dev/null || true
 fi
+if [ -f "${SCRIPT_DIR}/uninstall.sh" ]; then
+    install -m 0755 "${SCRIPT_DIR}/uninstall.sh" /opt/labwatch/server/uninstall.sh
+fi
 chmod -R a+rX /opt/labwatch/server
 
 # 5. Scoped Core API token (extension:read), agent token, and HMAC session secret
