@@ -19,6 +19,7 @@ from typing import Any
 
 from .capture import capture_screen_jpeg
 from .config import ClientConfig
+from .remote_vnc import sync_remote_vnc
 
 
 def _read_state(config: ClientConfig) -> dict[str, Any]:
@@ -88,9 +89,12 @@ def run_session_tick(config: ClientConfig) -> int:
     state = _read_state(config)
     mode = str(state.get("mode") or "normal").lower()
     focus = bool(state.get("focus", False))
+    rt = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 
     _apply_audio_mute(bool(state.get("mute_speakers", False)) or mode == "attention")
     _sync_attention_overlay(config, mode == "attention")
+    if rt.is_dir():
+        sync_remote_vnc(rt)
 
     # Normal mode: 1 compact capture per timer tick (~4-5s).
     # Focus Turbo-FPS mode (teacher zoomed this host): capture 4 frames @ 1 FPS in HD!

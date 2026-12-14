@@ -61,6 +61,8 @@ class LabwatchConfig:
     screens_dir: str = "/run/labwatch/screens"
     audit_log: str = "/var/log/labwatch/audit.jsonl"
     portal_dir: str = str(Path(__file__).resolve().parent.parent / "portal")
+    novnc_dir: str = "/usr/share/novnc"
+    vnc_port: int = 5920
 
     admin_groups: list[str] = field(default_factory=lambda: ["domain admins", "labwatch-admins"])
     teacher_groups: list[str] = field(default_factory=lambda: ["teachers", "docentes", "staff", "labwatch-teachers"])
@@ -112,6 +114,8 @@ class LabwatchConfig:
             screens_dir=raw.get("SCREENS_DIR", "/run/labwatch/screens"),
             audit_log=raw.get("AUDIT_LOG", "/var/log/labwatch/audit.jsonl"),
             portal_dir=raw.get("PORTAL_DIR", str(Path(__file__).resolve().parent.parent / "portal")),
+            novnc_dir=raw.get("NOVNC_DIR", "/usr/share/novnc"),
+            vnc_port=int(raw.get("VNC_PORT", "5920")),
             admin_groups=_split_csv(raw.get("ADMIN_GROUPS", ""), ["domain admins", "labwatch-admins"]),
             teacher_groups=_split_csv(raw.get("TEACHER_GROUPS", ""), ["teachers", "docentes", "staff", "labwatch-teachers"]),
             session_ttl_sec=max(300, int(raw.get("SESSION_TTL_SEC", "28800"))),

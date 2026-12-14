@@ -55,5 +55,16 @@
   "btn_sel_all": "Select All",
   "btn_sel_clear": "Clear",
   "batch_selected": "{n} selected",
-  "zoom_live_badge": "Live HD Focus (1 FPS)"
+  "zoom_live_badge": "Live HD Focus (1 FPS)",
+  "btn_remote_control": "Remote Control",
+  "remote_connecting": "Starting remote session on workstation…",
+  "remote_connected_ctrl": "Interactive Control Active",
+  "remote_connected_view": "Connected (View Only)",
+  "remote_disconnected": "Remote session disconnected",
+  "remote_err_novnc": "noVNC library (/novnc/core/rfb.js) is not installed on the server.",
+  "remote_err_connect": "Could not connect to workstation VNC session (ensure krfb is installed and user is logged in).",
+  "btn_remote_view_only": "Switch to View Only",
+  "btn_remote_interactive": "Enable Control",
+  "btn_remote_fullscreen": "Fullscreen",
+  "btn_remote_disconnect": "Disconnect"
 }

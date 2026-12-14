@@ -15,15 +15,15 @@ set -euo pipefail
 _LW_H=$(cat /etc/hostname 2>/dev/null || uname -n | cut -d. -f1)
 echo "[$_LW_H] ── Installing labwatch-agent (Extension #1 on linux-ad-gpo Contract v1) ──"
 
-# 1. Optional screen capture & Attention overlay packages (best-effort per distro)
+# 1. Optional screen capture, Attention overlay & on-demand remote desktop (krfb) packages (best-effort per distro)
 if command -v pacman >/dev/null 2>&1; then
-    pacman -S --noconfirm --needed spectacle python-pillow tk >/dev/null 2>&1 || true
+    pacman -S --noconfirm --needed spectacle python-pillow tk krfb >/dev/null 2>&1 || true
 elif command -v dnf >/dev/null 2>&1; then
-    dnf install -y --skip-unavailable spectacle python3-pillow python3-tkinter >/dev/null 2>&1 || true
+    dnf install -y --skip-unavailable spectacle python3-pillow python3-tkinter krfb >/dev/null 2>&1 || true
 elif command -v apt-get >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq kde-spectacle python3-pil python3-tk >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq kde-spectacle python3-pil python3-tk krfb >/dev/null 2>&1 || true
 elif command -v zypper >/dev/null 2>&1; then
-    zypper --non-interactive install --no-recommends spectacle python3-Pillow python3-tk >/dev/null 2>&1 || true
+    zypper --non-interactive install --no-recommends spectacle python3-Pillow python3-tk krfb >/dev/null 2>&1 || true
 fi
 
 # 2. Extract modular Python agent package
@@ -181,6 +181,16 @@ fi
 systemctl daemon-reload
 systemctl enable --now labwatch-heartbeat.timer
 systemctl start --no-block labwatch-heartbeat.service >/dev/null 2>&1 || true
+
+# 10. If firewalld is active (Fedora / openSUSE), allow on-demand VNC (5920/tcp) ONLY from LabWatch server IP
+_LW_SRV_HOST=$(printf '%s' "$LABWATCH_SERVER_URL" | sed -E 's#^https?://([^/:]+).*#\1#')
+if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
+    if printf '%s' "$_LW_SRV_HOST" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+        _RULE="rule family=\"ipv4\" source address=\"${_LW_SRV_HOST}/32\" port port=\"5920\" protocol=\"tcp\" accept"
+        firewall-cmd --add-rich-rule="$_RULE" >/dev/null 2>&1 || true
+        firewall-cmd --permanent --add-rich-rule="$_RULE" >/dev/null 2>&1 || true
+    fi
+fi
 
 echo "[$_LW_H] ✔ labwatch-agent installed and wired into linux-ad-gpo Contract v1 hooks."
 EOF_LW_BODY

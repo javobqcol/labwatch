@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pwd
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 from . import AGENT_VERSION
 from .api_client import LabwatchApiClient
 from .config import ClientConfig
 from .hooks import apply_system_hooks
+from .remote_vnc import REMOTE_DIRECTIVE_FILE
 
 
 def detect_active_session() -> tuple[str, int, int]:
@@ -82,6 +85,48 @@ def _upload_staged_screen_if_fresh(client: LabwatchApiClient, host: str, uid: in
     return 0.0
 
 
+def _sync_user_remote_directive(uid: int, gid: int, remote: dict[str, Any] | None) -> None:
+    """Write or clear per-user 0600 remote directive in /run/user/<uid>/ and nudge session agent on change."""
+    if uid < 1000:
+        return
+    rt_dir = Path(f"/run/user/{uid}")
+    if not rt_dir.is_dir():
+        return
+    dest = rt_dir / REMOTE_DIRECTIVE_FILE
+    active = bool(isinstance(remote, dict) and remote.get("active"))
+    changed = False
+
+    if active:
+        payload = json.dumps({
+            "active": True,
+            "ticket_id": str(remote.get("ticket_id") or ""),
+            "port": int(remote.get("port") or 5920),
+            "password": str(remote.get("password") or ""),
+            "view_only": bool(remote.get("view_only", False)),
+        }, ensure_ascii=False) + "\n"
+        old = dest.read_text(encoding="utf-8", errors="ignore") if dest.is_file() and not dest.is_symlink() else ""
+        if old != payload:
+            tmp = rt_dir / f".{REMOTE_DIRECTIVE_FILE}.{os.getpid()}.tmp"
+            tmp.write_text(payload, encoding="utf-8")
+            os.chown(tmp, uid, gid)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, dest)
+            changed = True
+    else:
+        if dest.exists() or dest.is_symlink():
+            dest.unlink(missing_ok=True)
+            changed = True
+
+    if changed:
+        # Trigger session agent immediately so krfb starts/stops in ~1s instead of waiting for 4s timer
+        bus = rt_dir / "bus"
+        if bus.exists():
+            subprocess.run(
+                ["systemctl", "--user", "-M", f"{uid}@.host", "start", "--no-block", "labwatch-agent.service"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+            )
+
+
 def run_heartbeat_tick(config: ClientConfig) -> int:
     host = config.hostname_short
     user, uid, gid = detect_active_session()
@@ -94,6 +139,7 @@ def run_heartbeat_tick(config: ClientConfig) -> int:
         mode = str(policy.get("mode") or "normal").lower()
         focus = bool(policy.get("focus", False))
         apply_system_hooks(config, policy=policy, active_user=user, active_gid=gid)
+        _sync_user_remote_directive(uid, gid, policy.get("remote") if isinstance(policy.get("remote"), dict) else None)
         if policy.get("poweroff") is True:
             client.send_heartbeat({
                 "host": host,

@@ -74,9 +74,9 @@ fi
 
 echo "==> Installing labwatch-server v2.0 (domain: ${DOMAIN}, HTTPS :${LABWATCH_PORT})"
 
-# 2. Packages (ldap-utils for LDAPS/StartTLS AD authentication, openssl for TLS cert)
+# 2. Packages (ldap-utils for LDAPS/StartTLS AD authentication, openssl for TLS cert, novnc for interactive remote control)
 DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 ldap-utils openssl curl >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 ldap-utils openssl curl novnc >/dev/null
 
 # 3. Dedicated unprivileged service user & directories
 if ! id -u labwatch >/dev/null 2>&1; then

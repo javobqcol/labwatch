@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-14
-- **Active milestone:** v2.0.x polish & v2.1 prep — Added Contract v1 school `wizard_presets` + `health_url` via `app.manifest`, aligned `2.0.0` version, added clean Contract v1 `server/uninstall.sh` + `client/uninstall.sh` (`deploy.sh --uninstall`), deployed & verified live on `v2-dc01` (`dc01.ad.qlman.internal`, 10.10.0.10) with `gpo-wizard` loading all 7 presets (4 Core + 3 LabWatch) and 11/11 unit tests passing
-- **Next agreed milestone:** LabWatch v2.1 P1 items (see `docs/BACKLOG.md`: interactive remote control feasibility check on Wayland/KWin, offline-first folder sync, classroom printing control)
+- **Active milestone:** v2.1 P1 #1 **Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland)** — Implemented pure-stdlib RFC 6455 WebSocket↔VNC proxy on `:8443` (`server/app/remote.py`), native Debian 13 `novnc` serving (`/novnc/*`), on-demand client `krfb` Wayland controller (`client/agent/remote_vnc.py` with `org.kde.krfb` XDG `PermissionStore`, `app-org.kde.krfb@labwatch.service`, ephemeral `0600` `krfbrc`, `firewalld` server-IP-only rule), and embedded Portal interactive/view-only viewer (EN/ES). **Verified live E2E on `v2-dc01` ↔ `V2-ARCH` (Plasma 6.8.4 Wayland: `1920x954`, live frame over WSS, zero popups, automatic port `:5920` teardown on disconnect)**; 13/13 unit/integration tests passing.
+- **Next agreed milestone:** Remaining v2.1 P1 items in `docs/BACKLOG.md` (offline-first compressed student folder sync, classroom printing control) or deploying `labwatch-agent` across all 4 distros.
 
 ---
 

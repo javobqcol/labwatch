@@ -4,12 +4,7 @@
 
 ## P1 — High Impact (v2.1)
 
-- **Interactive Remote Control from the Teacher Portal (`:8443`):**
-  - Upgrade clicking a student thumbnail from view-only zoom to optional **interactive mouse/keyboard control** inside the same authenticated `:8443` portal (no second login, minimal footprint — explicitly avoid full Apache Guacamole Tomcat/Java/DB stack).
-  - Preferred lightweight architectures to evaluate on KDE Plasma 6 (Wayland):
-    1. **Standalone `guacd` (C daemon, ~15 MB RAM) + Plasma 6 native `krdp` (RDP):** `labwatch` Python server acts as the WebSocket bridge to `guacd`, reusing teacher AD auth and native RDP performance.
-    2. **`noVNC` (pure JS) + `krfb` (Wayland VNC):** ultra-simple fallback with a tiny Python WebSocket proxy inside `labwatch`.
-  - Key technical check before coding: unattended/policy-authorized session start on Wayland/KWin without prompting the student.
+- ~~**Interactive Remote Control from the Teacher Portal (`:8443`):**~~ **Implemented & verified live (v2.1)** — Native Debian 13 `novnc` + pure-stdlib RFC 6455 WebSocket↔VNC proxy inside `labwatch-server` (`:8443`) + on-demand `krfb --nodialog` via `app-org.kde.krfb@labwatch.service` and XDG `PermissionStore` (`kde-authorized`/`remote-desktop`/`org.kde.krfb`), zero student popups, zero KWallet, automatic teardown on disconnect.
 - **Offline-First Compressed Student Folder Sync (Alternative to Folder Redirection):**
   - Classroom networks are often unreliable, so live network Folder Redirection can freeze or break sessions when the network drops.
   - Asynchronous, offline-first sync for selected folders (e.g. `Documents`, `Projects`): compressed archives/incremental sync (`zstd`) on the server, never blocks the desktop when offline, and follows the student automatically when switching classroom PCs.

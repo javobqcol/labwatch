@@ -14,6 +14,7 @@
   const SELECTED_HOSTS = new Set();
   let POLL_TIMER = null;
   let ZOOM_STATE = null; // { roomId, host, imgTimer, focusTimer }
+  let REMOTE_STATE = null; // { roomId, host, rfb, keepTimer }
 
   const $ = (id) => document.getElementById(id);
 
@@ -98,8 +99,21 @@
     }).catch(() => {});
   }
 
+  function stopRemoteSession() {
+    if (!REMOTE_STATE) return;
+    const { roomId, host, rfb, keepTimer } = REMOTE_STATE;
+    REMOTE_STATE = null;
+    clearInterval(keepTimer);
+    try { if (rfb) rfb.disconnect(); } catch (_) {}
+    api(`/api/v1/rooms/${encodeURIComponent(roomId)}/remote/stop`, {
+      method: "POST",
+      body: JSON.stringify({ host }),
+    }).catch(() => {});
+  }
+
   function closeModal() {
     stopZoomFocus();
+    stopRemoteSession();
     const modalEl = document.querySelector("#modal_backdrop .modal");
     if (modalEl) modalEl.classList.remove("modal-zoom");
     $("modal_backdrop").classList.add("is-hidden");
@@ -109,6 +123,7 @@
 
   function openZoomModal(room, h) {
     stopZoomFocus();
+    stopRemoteSession();
     const modalEl = document.querySelector("#modal_backdrop .modal");
     if (modalEl) modalEl.classList.add("modal-zoom");
     const imgEl = el("img", {
@@ -117,9 +132,12 @@
       alt: h.host,
     });
     const badgeEl = el("span", { class: "badge ok", text: t("zoom_live_badge") });
-    openModal(`${h.host} · ${h.active_user || t("status_sddm")}`, [badgeEl, imgEl], [
-      { label: t("btn_cancel"), onClick: closeModal },
-    ]);
+    const footerBtns = [];
+    if (h.online && h.active_user) {
+      footerBtns.push({ label: t("btn_remote_control"), cls: "primary", onClick: () => openRemoteModal(room, h) });
+    }
+    footerBtns.push({ label: t("btn_cancel"), onClick: closeModal });
+    openModal(`${h.host} · ${h.active_user || t("status_sddm")}`, [badgeEl, imgEl], footerBtns);
     const pingFocus = () => api(`/api/v1/rooms/${encodeURIComponent(room.id)}/focus`, {
       method: "POST",
       body: JSON.stringify({ host: h.host, active: true }),
@@ -130,6 +148,108 @@
     }, 1000);
     const focusTimer = setInterval(pingFocus, 10000);
     ZOOM_STATE = { roomId: room.id, host: h.host, imgTimer, focusTimer };
+  }
+
+  async function openRemoteModal(room, h) {
+    stopZoomFocus();
+    stopRemoteSession();
+    const modalEl = document.querySelector("#modal_backdrop .modal");
+    if (modalEl) modalEl.classList.add("modal-zoom");
+
+    const statusBadge = el("span", { class: "badge warn", text: t("remote_connecting") });
+    let viewOnly = false;
+    const btnMode = el("button", { type: "button", class: "btn sm", text: t("btn_remote_view_only"), disabled: "true" });
+    const btnFs = el("button", { type: "button", class: "btn sm", text: t("btn_remote_fullscreen") });
+    const stage = el("div", { class: "remote-stage" });
+
+    btnFs.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else stage.requestFullscreen?.().catch(() => {});
+    });
+
+    const toolbar = el("div", { class: "remote-toolbar" }, [
+      statusBadge,
+      el("div", { class: "action-group" }, [btnMode, btnFs]),
+    ]);
+
+    openModal(`${t("btn_remote_control")} · ${h.host} (${h.active_user || "-"})`, [toolbar, stage], [
+      { label: t("btn_remote_disconnect"), cls: "danger", onClick: closeModal },
+    ]);
+
+    let info;
+    try {
+      info = await api(`/api/v1/rooms/${encodeURIComponent(room.id)}/remote/start`, {
+        method: "POST",
+        body: JSON.stringify({ host: h.host, view_only: false }),
+      });
+    } catch (err) {
+      statusBadge.className = "badge err";
+      statusBadge.textContent = err.message;
+      showToast(err.message, true);
+      return;
+    }
+
+    if (!info.novnc_available) {
+      statusBadge.className = "badge err";
+      statusBadge.textContent = t("remote_err_novnc");
+      return;
+    }
+
+    let RFB;
+    try {
+      const mod = await import("/novnc/core/rfb.js");
+      RFB = mod.default;
+    } catch (_) {
+      statusBadge.className = "badge err";
+      statusBadge.textContent = t("remote_err_novnc");
+      return;
+    }
+
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${wsProto}//${window.location.host}${info.ws_path}`;
+    const rfb = new RFB(stage, wsUrl, {
+      credentials: { password: info.password },
+      wsProtocols: ["binary"],
+    });
+    rfb.scaleViewport = true;
+    rfb.resizeSession = false;
+    rfb.viewOnly = false;
+    rfb.focusOnClick = true;
+
+    const updateModeUI = () => {
+      statusBadge.className = viewOnly ? "badge" : "badge ok";
+      statusBadge.textContent = viewOnly ? t("remote_connected_view") : t("remote_connected_ctrl");
+      btnMode.textContent = viewOnly ? t("btn_remote_interactive") : t("btn_remote_view_only");
+    };
+
+    btnMode.addEventListener("click", () => {
+      viewOnly = !viewOnly;
+      rfb.viewOnly = viewOnly;
+      updateModeUI();
+    });
+
+    rfb.addEventListener("connect", () => {
+      btnMode.removeAttribute("disabled");
+      updateModeUI();
+      rfb.focus();
+    });
+
+    rfb.addEventListener("disconnect", (ev) => {
+      btnMode.setAttribute("disabled", "true");
+      if (REMOTE_STATE && REMOTE_STATE.rfb === rfb) {
+        statusBadge.className = ev?.detail?.clean ? "badge" : "badge err";
+        statusBadge.textContent = ev?.detail?.clean ? t("remote_disconnected") : t("remote_err_connect");
+      }
+    });
+
+    const keepTimer = setInterval(() => {
+      api(`/api/v1/rooms/${encodeURIComponent(room.id)}/remote/start`, {
+        method: "POST",
+        body: JSON.stringify({ host: h.host, view_only: viewOnly }),
+      }).catch(() => {});
+    }, 25000);
+
+    REMOTE_STATE = { roomId: room.id, host: h.host, rfb, keepTimer };
   }
 
   function applyGridCols(n) {
@@ -240,6 +360,7 @@
       const SVG_UNLOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
       const SVG_WOL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
       const SVG_PWR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>';
+      const SVG_REMOTE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
 
       const makeIconBtn = (cls, svgMarkup, tip, onClick) => {
         const b = el("button", { class: `icon-btn sm ${cls}`.trim(), type: "button", title: tip, "aria-label": tip, onclick: onClick });
@@ -249,6 +370,14 @@
 
       const acts = el("div", { class: "host-actions" });
       if (h.online) {
+        if (h.active_user) {
+          acts.appendChild(makeIconBtn(
+            "accent",
+            SVG_REMOTE,
+            t("btn_remote_control"),
+            () => openRemoteModal(room, h),
+          ));
+        }
         const isLocked = h.effective_mode === "attention";
         acts.appendChild(makeIconBtn(
           isLocked ? "accent" : "danger",

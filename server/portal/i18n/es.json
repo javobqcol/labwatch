@@ -55,5 +55,16 @@
   "btn_sel_all": "Todos",
   "btn_sel_clear": "Limpiar",
   "batch_selected": "{n} seleccionados",
-  "zoom_live_badge": "Enfoque HD en vivo (1 FPS)"
+  "zoom_live_badge": "Enfoque HD en vivo (1 FPS)",
+  "btn_remote_control": "Control Remoto",
+  "remote_connecting": "Iniciando sesión remota en el equipo…",
+  "remote_connected_ctrl": "Control Interactivo Activo",
+  "remote_connected_view": "Conectado (Solo Ver)",
+  "remote_disconnected": "Sesión remota desconectada",
+  "remote_err_novnc": "La librería noVNC (/novnc/core/rfb.js) no está instalada en el servidor.",
+  "remote_err_connect": "No se pudo conectar a la sesión VNC del equipo (verifica que krfb esté instalado y haya sesión iniciada).",
+  "btn_remote_view_only": "Cambiar a Solo Ver",
+  "btn_remote_interactive": "Activar Control",
+  "btn_remote_fullscreen": "Pantalla Completa",
+  "btn_remote_disconnect": "Desconectar"
 }

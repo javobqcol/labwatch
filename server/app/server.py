@@ -20,6 +20,7 @@ from . import CONTRACT_VERSION, LABWATCH_VERSION
 from .auth_ad import ADAuthenticator
 from .config import LabwatchConfig
 from .core_client import CoreContractClient
+from .remote import RemoteSessionManager, bridge_websocket_to_vnc, compute_ws_accept, connect_vnc_with_retry
 from .rooms import RoomManager
 from .screens import MAX_JPEG_BYTES, ScreenStore, sanitize_host
 from .sessions import SessionManager, load_or_create_secret
@@ -65,6 +66,7 @@ class LabwatchContext:
         auth: ADAuthenticator | None = None,
         sessions: SessionManager | None = None,
         audit: AuditLogger | None = None,
+        remote: RemoteSessionManager | None = None,
         wol_sender=send_wol,
     ) -> None:
         self.config = config
@@ -75,6 +77,7 @@ class LabwatchContext:
         secret = load_or_create_secret(config.session_secret_file)
         self.sessions = sessions or SessionManager(secret, ttl_sec=config.session_ttl_sec, secure_cookie=config.tls_enabled)
         self.audit = audit or AuditLogger(config.audit_log)
+        self.remote = remote or RemoteSessionManager(vnc_port=config.vnc_port)
         self.wol_sender = wol_sender
 
     def read_agent_token(self) -> str:
@@ -213,15 +216,84 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _serve_portal_file(self, rel_path: str) -> None:
-        portal_root = Path(self.server.ctx.config.portal_dir).resolve()
+    def _serve_static_file(self, root_dir: str | Path, rel_path: str, *, cache_control: str = "no-cache") -> None:
+        root = Path(root_dir).resolve()
         clean = rel_path.lstrip("/") or "index.html"
-        target = (portal_root / clean).resolve()
-        if not str(target).startswith(str(portal_root)) or not target.is_file():
+        target = (root / clean).resolve()
+        if not (target == root or root in target.parents) or not target.is_file():
             self._send_json({"ok": False, "error": "not_found"}, 404)
             return
-        ctype, _ = mimetypes.guess_type(str(target))
-        self._send_bytes(target.read_bytes(), ctype or "application/octet-stream", cache_control="no-cache")
+        if target.suffix.lower() in (".js", ".mjs"):
+            ctype = "application/javascript; charset=utf-8"
+        elif target.suffix.lower() == ".css":
+            ctype = "text/css; charset=utf-8"
+        else:
+            ctype, _ = mimetypes.guess_type(str(target))
+        self._send_bytes(target.read_bytes(), ctype or "application/octet-stream", cache_control=cache_control)
+
+    def _serve_portal_file(self, rel_path: str) -> None:
+        self._serve_static_file(self.server.ctx.config.portal_dir, rel_path)
+
+    def _handle_remote_ws(self, room_id: str, host: str, ticket_id: str) -> None:
+        ctx = self.server.ctx
+        sess = self._require_session()
+        if not sess:
+            return
+        room = ctx.rooms.get_room(room_id)
+        if not room:
+            self._send_json({"ok": False, "error": "room_not_found"}, 404)
+            return
+        if not ctx.rooms.user_can_access_room(sess["role"], set(sess.get("groups") or []), room):
+            self._send_json({"ok": False, "error": "forbidden"}, 403)
+            return
+        remote_sess = ctx.remote.validate_ws_ticket(room_id=room_id, host=host, ticket_id=ticket_id)
+        if not remote_sess:
+            self._send_json({"ok": False, "error": "invalid_or_expired_ticket"}, 403)
+            return
+        ws_key = (self.headers.get("Sec-WebSocket-Key") or "").strip()
+        upgrade = (self.headers.get("Upgrade") or "").strip().lower()
+        if upgrade != "websocket" or not ws_key:
+            self._send_json({"ok": False, "error": "websocket_upgrade_required"}, 426)
+            return
+        try:
+            vnc_sock = connect_vnc_with_retry(remote_sess.host_ip, remote_sess.port, wait_sec=10.0)
+        except OSError as exc:
+            ctx.audit.record(
+                "remote.ws_connect_failed",
+                actor=sess["u"], target=f"{room_id}:{host}", ok=False,
+                ip=self._client_ip(), details={"host_ip": remote_sess.host_ip, "port": remote_sess.port, "error": str(exc)},
+            )
+            self._send_json({"ok": False, "error": "vnc_unreachable"}, 502)
+            return
+
+        # Complete RFC 6455 HTTP/1.1 101 Switching Protocols handshake
+        req_protos = [p.strip().lower() for p in (self.headers.get("Sec-WebSocket-Protocol") or "").split(",") if p.strip()]
+        accept = compute_ws_accept(ws_key)
+        lines = [
+            "HTTP/1.1 101 Switching Protocols",
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            f"Sec-WebSocket-Accept: {accept}",
+        ]
+        if "binary" in req_protos:
+            lines.append("Sec-WebSocket-Protocol: binary")
+        raw_resp = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
+        self.connection.sendall(raw_resp)
+        self.close_connection = True
+
+        ctx.audit.record(
+            "remote.ws_connected",
+            actor=sess["u"], target=f"{room_id}:{host}", ok=True,
+            ip=self._client_ip(), details={"host_ip": remote_sess.host_ip, "port": remote_sess.port},
+        )
+        try:
+            bridge_websocket_to_vnc(
+                self.connection,
+                vnc_sock,
+                on_activity=lambda: ctx.remote.touch(host, ticket_id),
+            )
+        finally:
+            ctx.remote.stop(host, room_id=room_id, ticket_id=ticket_id)
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -267,7 +339,9 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 return
             catalog = ctx.core.get_host_catalog()
             host_ou = (catalog.get(host) or {}).get("ou_rel", "")
-            self._send_json(ctx.rooms.evaluate_host_policy(host, host_ou))
+            pol = ctx.rooms.evaluate_host_policy(host, host_ou)
+            pol["remote"] = ctx.remote.get_agent_directive(host)
+            self._send_json(pol)
             return
 
         if path == "/api/v1/rooms":
@@ -309,6 +383,22 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "not_found"}, 404)
                 return
             self._send_bytes(blob, "image/jpeg", cache_control="no-store")
+            return
+
+        # WebSocket proxy for interactive noVNC remote control: /api/v1/rooms/<room>/remote/<host>/ws?ticket=<id>
+        parts = [p for p in path.split("/") if p]
+        if len(parts) == 7 and parts[:3] == ["api", "v1", "rooms"] and parts[4] == "remote" and parts[6] == "ws":
+            room_id = unquote(parts[3])
+            host = sanitize_host(unquote(parts[5]))
+            ticket_id = qs.get("ticket", [""])[0]
+            if not host:
+                self._send_json({"ok": False, "error": "invalid_host"}, 400)
+                return
+            self._handle_remote_ws(room_id, host, ticket_id)
+            return
+
+        if path.startswith("/novnc/"):
+            self._serve_static_file(ctx.config.novnc_dir, path[len("/novnc/") :], cache_control="public, max-age=3600")
             return
 
         if not path.startswith("/api/"):
@@ -456,6 +546,48 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 active = bool(body.get("active", True))
                 ctx.rooms.set_host_focus(host, active=active)
                 self._send_json({"ok": True, "host": host, "focus": active})
+                return
+
+            if action == "remote" and len(parts) == 6 and parts[5] in ("start", "stop"):
+                sub = parts[5]
+                host = sanitize_host(str(body.get("host") or ""))
+                if not host:
+                    self._send_json({"ok": False, "error": "invalid_host"}, 400)
+                    return
+                catalog = ctx.core.get_host_catalog()
+                view = ctx.build_room_view(room, catalog)
+                host_entry = next((h for h in view["hosts"] if h["host"] == host), None)
+                if not host_entry:
+                    self._send_json({"ok": False, "error": "host_not_in_room"}, 404)
+                    return
+                if sub == "stop":
+                    stopped = ctx.remote.stop(host, room_id=room_id)
+                    ctx.audit.record("remote.stop", actor=sess["u"], target=f"{room_id}:{host}", ok=True, ip=self._client_ip())
+                    self._send_json({"ok": True, "host": host, "stopped": stopped})
+                    return
+                host_ip = str(host_entry.get("ip") or "").strip()
+                if not host_ip:
+                    self._send_json({"ok": False, "error": "host_ip_unknown"}, 409)
+                    return
+                view_only = bool(body.get("view_only", False))
+                rsess = ctx.remote.start_or_refresh(
+                    host=host, room_id=room_id, actor=sess["u"], host_ip=host_ip, view_only=view_only,
+                )
+                ctx.audit.record(
+                    "remote.start", actor=sess["u"], target=f"{room_id}:{host}", ok=True,
+                    ip=self._client_ip(), details={"host_ip": host_ip, "port": rsess.port, "view_only": rsess.view_only},
+                )
+                novnc_ok = (Path(ctx.config.novnc_dir) / "core" / "rfb.js").is_file()
+                self._send_json({
+                    "ok": True,
+                    "host": host,
+                    "ticket_id": rsess.ticket_id,
+                    "port": rsess.port,
+                    "password": rsess.password,
+                    "view_only": rsess.view_only,
+                    "ws_path": f"/api/v1/rooms/{room_id}/remote/{host}/ws?ticket={rsess.ticket_id}",
+                    "novnc_available": novnc_ok,
+                })
                 return
 
             if action == "hosts" and len(parts) == 7 and parts[6] == "override":

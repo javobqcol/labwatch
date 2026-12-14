@@ -125,6 +125,60 @@ class TestLabwatchClientHooks(unittest.TestCase):
         ):
             self.assertNotIn(forbidden_rm, uninstall)
 
+    def test_remote_vnc_krfbrc_and_lifecycle(self) -> None:
+        """On-demand krfb controller writes 0600 ephemeral krfbrc, uses app-org.kde.krfb@labwatch, and cleans up."""
+        from agent.remote_vnc import (
+            REMOTE_DIRECTIVE_FILE,
+            UNIT_NAME,
+            build_krfbrc,
+            kde_obscure_password,
+            sync_remote_vnc,
+        )
+
+        # KDE KStringHandler::obscure is self-inverse for printable ASCII
+        self.assertEqual(kde_obscure_password(kde_obscure_password("Ab12Xy90")), "Ab12Xy90")
+        rc = build_krfbrc(port=5920, password="Ab12Xy90", allow_control=True, wayland=True)
+        self.assertIn("noWallet=true", rc)
+        self.assertIn("allowUnattendedAccess=true", rc)
+        self.assertIn("preferredFrameBufferPlugin=pw", rc)
+        self.assertIn("publishService=false", rc)
+        self.assertNotIn("Ab12Xy90", rc)
+
+        rt = self.base / "run_user"
+        rt.mkdir()
+        (rt / "wayland-0").write_text("", encoding="utf-8")
+        (rt / REMOTE_DIRECTIVE_FILE).write_text(json.dumps({
+            "active": True,
+            "ticket_id": "tkt-123",
+            "port": 5920,
+            "password": "Ab12Xy90",
+            "view_only": False,
+        }), encoding="utf-8")
+
+        calls: list[list[str]] = []
+
+        def _fake_run(cmd, **_kwargs):
+            calls.append(list(cmd))
+            res = mock.Mock()
+            res.returncode = 1 if ("is-active" in cmd) else 0
+            return res
+
+        with mock.patch("agent.remote_vnc.shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
+             mock.patch("agent.remote_vnc.subprocess.run", side_effect=_fake_run):
+            self.assertTrue(sync_remote_vnc(rt))
+
+        rc_file = rt / "labwatch-vnc" / "krfbrc"
+        self.assertTrue(rc_file.is_file())
+        self.assertEqual(rc_file.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(any("PermissionStore.SetPermission" in " ".join(c) and "org.kde.krfb" in c for c in calls))
+        self.assertTrue(any("systemd-run" in c and f"--unit={UNIT_NAME}" in c and "--nodialog" in c for c in calls))
+
+        # Disable directive -> stops unit and wipes ephemeral config directory
+        (rt / REMOTE_DIRECTIVE_FILE).unlink()
+        with mock.patch("agent.remote_vnc.subprocess.run", side_effect=_fake_run):
+            self.assertFalse(sync_remote_vnc(rt))
+        self.assertFalse((rt / "labwatch-vnc").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

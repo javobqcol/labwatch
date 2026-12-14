@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -374,6 +377,120 @@ class TestLabwatchHTTPServer(unittest.TestCase):
         self.assertEqual(st, 200)
         st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
         self.assertFalse(json.loads(raw)["poweroff"])
+
+    def test_remote_control_room_isolation_and_websocket_vnc_proxy(self) -> None:
+        from app.remote import compute_ws_accept, read_ws_frame
+
+        # Spin up a tiny loopback mock VNC server that sends RFB banner and echoes client bytes
+        received_by_vnc: list[bytes] = []
+        vnc_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        vnc_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        vnc_srv.bind(("127.0.0.1", 0))
+        vnc_port = vnc_srv.getsockname()[1]
+        vnc_srv.listen(1)
+
+        def _vnc_worker() -> None:
+            try:
+                conn, _ = vnc_srv.accept()
+                conn.sendall(b"RFB 003.008\n")
+                data = conn.recv(64)
+                if data:
+                    received_by_vnc.append(data)
+                    conn.sendall(b"OK:" + data)
+                conn.close()
+            except OSError:
+                pass
+            finally:
+                vnc_srv.close()
+
+        t_vnc = threading.Thread(target=_vnc_worker, daemon=True)
+        t_vnc.start()
+
+        # Point RemoteSessionManager to loopback mock VNC port & override LAB1-PC01 IP via heartbeat
+        self.ctx.remote.vnc_port = vnc_port
+        agent_hdr = {"X-Labwatch-Token": self.agent_token}
+        cookie, csrf = self._login("teacher1", "teachpass")
+
+        # Room isolation: teacher1 cannot start remote on lab2
+        st, _, _ = self._req("POST", "/api/v1/rooms/lab2/remote/start", {"host": "LAB2-PC01"}, {"Cookie": cookie, "X-CSRF-Token": csrf})
+        self.assertEqual(st, 403)
+
+        # Start remote on LAB1-PC01 (patch catalog IP to 127.0.0.1 for loopback proxy test)
+        orig_cat = self.ctx.core.get_host_catalog
+        def _loopback_cat():
+            c = orig_cat()
+            c["LAB1-PC01"]["ip"] = "127.0.0.1"
+            return c
+        self.ctx.core.get_host_catalog = _loopback_cat  # type: ignore[method-assign]
+
+        st, _, raw = self._req(
+            "POST", "/api/v1/rooms/lab1/remote/start",
+            {"host": "LAB1-PC01", "view_only": False},
+            {"Cookie": cookie, "X-CSRF-Token": csrf},
+        )
+        self.assertEqual(st, 200)
+        rinfo = json.loads(raw)
+        self.assertEqual(len(rinfo["password"]), 8)
+        self.assertIn("/ws?ticket=", rinfo["ws_path"])
+
+        # Agent policy exposes active remote directive
+        st, _, raw_pol = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers=agent_hdr)
+        pol = json.loads(raw_pol)
+        self.assertTrue(pol["remote"]["active"])
+        self.assertEqual(pol["remote"]["password"], rinfo["password"])
+
+        # Perform real RFC 6455 WebSocket upgrade over raw socket with teacher session cookie
+        ws_key = "dGhlIHNhbXBsZSBub25jZQ=="
+        ws_sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            req_raw = (
+                f"GET {rinfo['ws_path']} HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{self.port}\r\n"
+                f"Cookie: {cookie}\r\n"
+                f"Upgrade: websocket\r\n"
+                f"Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {ws_key}\r\n"
+                f"Sec-WebSocket-Version: 13\r\n"
+                f"Sec-WebSocket-Protocol: binary\r\n\r\n"
+            ).encode("ascii")
+            ws_sock.sendall(req_raw)
+            resp_hdr = b""
+            while b"\r\n\r\n" not in resp_hdr:
+                resp_hdr += ws_sock.recv(1024)
+            hdr_text = resp_hdr.split(b"\r\n\r\n", 1)[0].decode("ascii")
+            self.assertIn("101 Switching Protocols", hdr_text)
+            self.assertIn(compute_ws_accept(ws_key), hdr_text)
+            self.assertIn("Sec-WebSocket-Protocol: binary", hdr_text)
+
+            # Read server RFB banner frame forwarded through WebSocket
+            frame1 = read_ws_frame(ws_sock)
+            self.assertIsNotNone(frame1)
+            assert frame1 is not None
+            self.assertEqual(frame1[0], 0x2)
+            self.assertEqual(frame1[1], b"RFB 003.008\n")
+
+            # Send masked client RFB version frame -> mock VNC echoes OK:...
+            payload = b"RFB 003.008\n"
+            mask = os.urandom(4)
+            masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+            ws_sock.sendall(bytes([0x82, 0x80 | len(payload)]) + mask + masked)
+
+            frame2 = read_ws_frame(ws_sock)
+            self.assertIsNotNone(frame2)
+            assert frame2 is not None
+            self.assertEqual(frame2[1], b"OK:RFB 003.008\n")
+        finally:
+            ws_sock.close()
+        t_vnc.join(timeout=3)
+        self.assertEqual(received_by_vnc, [b"RFB 003.008\n"])
+
+        # After WS closes, remote directive automatically clears so krfb shuts down on workstation
+        for _ in range(15):
+            if not self.ctx.remote.get_agent_directive("LAB1-PC01")["active"]:
+                break
+            import time
+            time.sleep(0.1)
+        self.assertFalse(self.ctx.remote.get_agent_directive("LAB1-PC01")["active"])
 
 
 if __name__ == "__main__":
