@@ -216,6 +216,17 @@
     rfb.viewOnly = false;
     rfb.focusOnClick = true;
 
+    // Workaround for upstream KDE krfb Wayland fractional-scaling offset:
+    // krfb streams physical PipeWire pixels (e.g. 1920x954 @ 1.2x) while KWin
+    // RemoteDesktop.NotifyPointerMotionAbsolute expects logical coordinates (1600x795).
+    const displayScale = Number(info.display_scale || 1.0);
+    if (displayScale > 1.01 && rfb._display) {
+      const origAbsX = rfb._display.absX.bind(rfb._display);
+      const origAbsY = rfb._display.absY.bind(rfb._display);
+      rfb._display.absX = (x) => Math.max(0, Math.round(origAbsX(x) / displayScale));
+      rfb._display.absY = (y) => Math.max(0, Math.round(origAbsY(y) / displayScale));
+    }
+
     const updateModeUI = () => {
       statusBadge.className = viewOnly ? "badge" : "badge ok";
       statusBadge.textContent = viewOnly ? t("remote_connected_view") : t("remote_connected_ctrl");

@@ -19,7 +19,7 @@ from typing import Any
 
 from .capture import capture_screen_jpeg
 from .config import ClientConfig
-from .remote_vnc import sync_remote_vnc
+from .remote_vnc import sync_remote_vnc, write_display_meta
 
 
 def _read_state(config: ClientConfig) -> dict[str, Any]:
@@ -94,6 +94,7 @@ def run_session_tick(config: ClientConfig) -> int:
     _apply_audio_mute(bool(state.get("mute_speakers", False)) or mode == "attention")
     _sync_attention_overlay(config, mode == "attention")
     if rt.is_dir():
+        write_display_meta(rt)
         sync_remote_vnc(rt)
 
     # Normal mode: 1 compact capture per timer tick (~4-5s).

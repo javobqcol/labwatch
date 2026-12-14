@@ -16,7 +16,7 @@ from . import AGENT_VERSION
 from .api_client import LabwatchApiClient
 from .config import ClientConfig
 from .hooks import apply_system_hooks
-from .remote_vnc import REMOTE_DIRECTIVE_FILE
+from .remote_vnc import DISPLAY_META_FILE, REMOTE_DIRECTIVE_FILE
 
 
 def detect_active_session() -> tuple[str, int, int]:
@@ -83,6 +83,19 @@ def _upload_staged_screen_if_fresh(client: LabwatchApiClient, host: str, uid: in
     except OSError:
         return 0.0
     return 0.0
+
+
+def _read_user_display_scale(uid: int) -> float:
+    if uid < 1000:
+        return 1.0
+    p = Path(f"/run/user/{uid}") / DISPLAY_META_FILE
+    if not p.is_file() or p.is_symlink():
+        return 1.0
+    try:
+        val = float(json.loads(p.read_text(encoding="utf-8")).get("display_scale", 1.0))
+        return round(val, 4) if 0.5 <= val <= 4.0 else 1.0
+    except Exception:
+        return 1.0
 
 
 def _sync_user_remote_directive(uid: int, gid: int, remote: dict[str, Any] | None) -> None:
@@ -158,6 +171,7 @@ def run_heartbeat_tick(config: ClientConfig) -> int:
         "session_state": "active" if user else "sddm",
         "mode": mode,
         "agent_version": AGENT_VERSION,
+        "display_scale": _read_user_display_scale(uid),
     })
 
     # Upload fresh staged screenshot (single shot normally, or 1s burst while teacher zoomed this host)

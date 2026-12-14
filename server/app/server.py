@@ -121,6 +121,7 @@ class LabwatchContext:
                 "session_state": live["session_state"],
                 "effective_mode": eff_mode,
                 "override": override,
+                "display_scale": live.get("display_scale", 1.0),
                 "has_screen": live["has_screen"],
                 "last_seen_ts": live["last_seen_ts"],
                 "last_screen_ts": live["last_screen_ts"],
@@ -469,6 +470,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 session_state=str(body.get("session_state") or ""),
                 mode=str(body.get("mode") or "normal"),
                 agent_version=str(body.get("agent_version") or ""),
+                display_scale=body.get("display_scale", 1.0),
             )
             self._send_json({"ok": True, "heartbeat": hb})
             return
@@ -586,6 +588,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                     "password": rsess.password,
                     "view_only": rsess.view_only,
                     "ws_path": f"/api/v1/rooms/{room_id}/remote/{host}/ws?ticket={rsess.ticket_id}",
+                    "display_scale": float(host_entry.get("display_scale") or 1.0),
                     "novnc_available": novnc_ok,
                 })
                 return

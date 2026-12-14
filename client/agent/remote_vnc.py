@@ -20,6 +20,7 @@ from typing import Any
 
 UNIT_NAME = "app-org.kde.krfb@labwatch.service"
 REMOTE_DIRECTIVE_FILE = "labwatch-remote.json"
+DISPLAY_META_FILE = "labwatch-display.json"
 
 
 def kde_obscure_password(password: str) -> str:
@@ -105,6 +106,59 @@ def _detect_wayland_display(runtime_dir: Path) -> str:
         if not entry.name.endswith(".lock"):
             return entry.name
     return ""
+
+
+def parse_kscreen_scale(raw_json: str) -> float:
+    """Extract primary enabled output scale from `kscreen-doctor -j` JSON output."""
+    try:
+        data = json.loads(raw_json)
+    except Exception:
+        return 1.0
+    outputs = data.get("outputs") if isinstance(data, dict) else None
+    if not isinstance(outputs, list):
+        return 1.0
+    enabled = [o for o in outputs if isinstance(o, dict) and o.get("enabled")]
+    if not enabled:
+        return 1.0
+    enabled.sort(key=lambda o: int(o.get("priority", 99)))
+    try:
+        scale = float(enabled[0].get("scale", 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+    return round(scale, 4) if 0.5 <= scale <= 4.0 else 1.0
+
+
+def detect_wayland_display_scale(runtime_dir: Path) -> float:
+    """Return active KDE Wayland display scale (e.g. 1.2, 1.5, 2.0), or 1.0 on X11/unknown."""
+    if not _detect_wayland_display(runtime_dir) or not shutil.which("kscreen-doctor"):
+        return 1.0
+    try:
+        res = subprocess.run(
+            ["kscreen-doctor", "-j"],
+            capture_output=True, text=True, timeout=3, check=False,
+        )
+        if res.returncode == 0 and res.stdout:
+            return parse_kscreen_scale(res.stdout)
+    except Exception:
+        pass
+    return 1.0
+
+
+def write_display_meta(runtime_dir: Path) -> float:
+    """Stage Wayland display scale in XDG_RUNTIME_DIR/labwatch-display.json for heartbeat reporting."""
+    scale = detect_wayland_display_scale(runtime_dir)
+    target = runtime_dir / DISPLAY_META_FILE
+    payload = json.dumps({"display_scale": scale}) + "\n"
+    try:
+        old = target.read_text(encoding="utf-8", errors="ignore") if target.is_file() else ""
+        if old != payload:
+            tmp = runtime_dir / f".{DISPLAY_META_FILE}.{os.getpid()}.tmp"
+            tmp.write_text(payload, encoding="utf-8")
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, target)
+    except OSError:
+        pass
+    return scale
 
 
 def read_remote_directive(runtime_dir: Path) -> dict[str, Any]:

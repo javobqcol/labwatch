@@ -74,10 +74,16 @@ class ScreenStore:
         session_state: str = "sddm",
         mode: str = "normal",
         agent_version: str = "",
+        display_scale: float = 1.0,
     ) -> dict[str, Any]:
         safe = sanitize_host(host)
         if not safe:
             return {}
+        try:
+            scale = float(display_scale)
+            scale = round(scale, 4) if 0.5 <= scale <= 4.0 else 1.0
+        except (TypeError, ValueError):
+            scale = 1.0
         now = time.time()
         with self._lock:
             hb = self._heartbeats.setdefault(safe, {"host": safe})
@@ -88,6 +94,7 @@ class ScreenStore:
                 "session_state": session_state or ("active" if active_user else "sddm"),
                 "mode": mode or "normal",
                 "agent_version": agent_version or hb.get("agent_version", ""),
+                "display_scale": scale,
                 "last_seen_ts": now,
             })
             return dict(hb)
@@ -105,6 +112,7 @@ class ScreenStore:
             "active_user": str(hb.get("active_user") or ""),
             "session_state": str(hb.get("session_state") or ("offline" if not online else "sddm")),
             "reported_mode": str(hb.get("mode") or "normal"),
+            "display_scale": float(hb.get("display_scale") or 1.0),
             "has_screen": has_screen,
             "last_seen_ts": int(last_seen) if last_seen else 0,
             "last_screen_ts": int(hb.get("last_screen_ts") or 0),

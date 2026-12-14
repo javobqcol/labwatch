@@ -132,8 +132,14 @@ class TestLabwatchClientHooks(unittest.TestCase):
             UNIT_NAME,
             build_krfbrc,
             kde_obscure_password,
+            parse_kscreen_scale,
             sync_remote_vnc,
         )
+
+        self.assertEqual(parse_kscreen_scale(json.dumps({
+            "outputs": [{"name": "Virtual-1", "enabled": True, "priority": 0, "scale": 1.2}]
+        })), 1.2)
+        self.assertEqual(parse_kscreen_scale("invalid"), 1.0)
 
         # KDE KStringHandler::obscure is self-inverse for printable ASCII
         self.assertEqual(kde_obscure_password(kde_obscure_password("Ab12Xy90")), "Ab12Xy90")
