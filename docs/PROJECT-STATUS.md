@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-08
-- **Active milestone:** Hito 5 — Multi-Distro `labwatch-agent` wired into all 5 `linux-ad-gpo` Contract v1 `*.d/` hooks + Portal 2/3/4/5 columns, checkbox multi-select batch bar, SVG icon buttons & Wide HD Focus Turbo-FPS Zoom (**completed & verified live across `v2-dc01` + all 4 KDE Plasma 6 VMs: Debian 13, Arch Linux, Fedora 45 SELinux, openSUSE Tumbleweed**)
-- **Next agreed milestone:** Hito 6 optional extras in `linux-ad-gpo` (`dc02` Secondary DC HA, AD `thumbnailPhoto`, GRUB GPO, Kea DHCPv4 / `BIND9_DLZ`, etc.)
+- **Last updated:** 2026-12-14
+- **Active milestone:** v2.0.x polish & v2.1 planning — Added Contract v1 school `wizard_presets` (`classroom-students`, `classroom-teachers`, `classroom-workstations`) + `health_url` in `/etc/linux-ad-gpo/extensions.d/labwatch.json` via `app.manifest`, aligned server/agent version to `2.0.0`, deployed & verified live on `v2-dc01` (`dc01.ad.qlman.internal`, 10.10.0.10) with `gpo-wizard` loading all 7 presets (4 Core + 3 LabWatch)
+- **Next agreed milestone:** LabWatch v2.1 P1 items (see `docs/BACKLOG.md`: interactive remote control feasibility check on Wayland/KWin, offline-first folder sync, classroom printing control)
 
 ---
 

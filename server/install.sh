@@ -211,18 +211,12 @@ EOF_CONF
 chown root:labwatch /etc/labwatch/server.conf
 chmod 0640 /etc/labwatch/server.conf
 
-# 8. Register Extension #1 manifest in linux-ad-gpo Contract v1 extensions.d/
+# 8. Register Extension #1 manifest in linux-ad-gpo Contract v1 extensions.d/ (with school wizard_presets)
 if [ -d /etc/linux-ad-gpo/extensions.d ]; then
-    cat > /etc/linux-ad-gpo/extensions.d/labwatch.json << EOF_EXTM
-{
-  "id": "labwatch",
-  "name": "LabWatch Classroom Control",
-  "version": "2.0.0",
-  "contract_version": "1.0",
-  "description": "Real-time multi-room classroom monitoring, exam/attention modes, WoL, and HTTPS Teacher Portal.",
-  "ui_url": "https://${SERVER_IP:-$DC_FQDN}:${LABWATCH_PORT}"
-}
-EOF_EXTM
+    PYTHONPATH=/opt/labwatch/server python3 -m app.manifest \
+        --ui-url "https://${SERVER_IP:-$DC_FQDN}:${LABWATCH_PORT}" \
+        --health-url "https://127.0.0.1:${LABWATCH_PORT}/api/v1/health" \
+        --out /etc/linux-ad-gpo/extensions.d/labwatch.json
     chmod 0644 /etc/linux-ad-gpo/extensions.d/labwatch.json
 fi
 

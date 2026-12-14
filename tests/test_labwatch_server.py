@@ -19,6 +19,7 @@ if str(SERVER_DIR) not in sys.path:
 
 from app.auth_ad import ADAuthenticator  # noqa: E402
 from app.config import LabwatchConfig  # noqa: E402
+from app.manifest import build_extension_manifest  # noqa: E402
 from app.rooms import RoomManager  # noqa: E402
 from app.screens import MAX_JPEG_BYTES, ScreenStore  # noqa: E402
 from app.server import LabwatchContext, create_server  # noqa: E402
@@ -145,6 +146,51 @@ class TestLabwatchComponents(unittest.TestCase):
         en = json.loads((REPO_ROOT / "server" / "portal" / "i18n" / "en.json").read_text(encoding="utf-8"))
         es = json.loads((REPO_ROOT / "server" / "portal" / "i18n" / "es.json").read_text(encoding="utf-8"))
         self.assertEqual(set(en.keys()), set(es.keys()))
+
+    def test_extension_manifest_and_wizard_presets(self) -> None:
+        from app.manifest import main as manifest_main
+
+        allowed_keys = {
+            "disable_tty", "disable_baloo", "kwin_low_effects", "disable_faillock",
+            "faillock_deny", "faillock_unlock_time", "disable_sleep", "screen_off_minutes",
+            "disable_bluetooth", "scheduled_shutdown", "scheduled_shutdown_time", "sddm_theme_style",
+            "kiosk_unlocked_desktop", "kiosk_configure_locked", "kiosk_config_desktop",
+            "kiosk_menuedit", "kiosk_movable_toolbars", "kiosk_editable_toolbars",
+            "kiosk_run_command", "kiosk_shell_access", "block_terminal_apps", "kiosk_lock_screen",
+            "screen_lock_autolock", "screen_lock_timeout_minutes", "kiosk_user_switching",
+            "kiosk_start_new_session", "disable_discover", "block_systemsettings",
+            "kcm_networkmanagement", "kcm_kscreen", "kcm_powerdevil", "kcm_users", "kcm_autostart",
+            "block_usb_storage", "clean_downloads_on_login", "block_incognito", "block_devtools",
+            "block_add_person", "safe_search", "disable_doh", "block_extensions",
+        }
+        out_path = self.base / "labwatch.json"
+        rc = manifest_main([
+            "--ui-url", "https://10.10.0.10:8443",
+            "--health-url", "https://127.0.0.1:8443/api/v1/health",
+            "--out", str(out_path),
+        ])
+        self.assertEqual(rc, 0)
+        manifest = json.loads(out_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["id"], "labwatch")
+        self.assertEqual(manifest["contract_version"], "1.0")
+        self.assertEqual(manifest["ui_url"], "https://10.10.0.10:8443")
+        self.assertEqual(manifest["health_url"], "https://127.0.0.1:8443/api/v1/health")
+
+        presets = manifest["wizard_presets"]
+        self.assertEqual([p["id"] for p in presets], [
+            "classroom-students", "classroom-teachers", "classroom-workstations",
+        ])
+        for p in presets:
+            self.assertIn(p["scope"], ("user", "machine"))
+            for field in ("label", "description", "suggested_name"):
+                self.assertTrue(p[field]["en"].strip())
+                self.assertTrue(p[field]["es"].strip())
+            self.assertTrue(p["rules"])
+            self.assertTrue(set(p["rules"].keys()).issubset(allowed_keys), f"Unknown keys in {p['id']}")
+        self.assertEqual(manifest, build_extension_manifest(
+            ui_url="https://10.10.0.10:8443",
+            health_url="https://127.0.0.1:8443/api/v1/health",
+        ))
 
 
 class TestLabwatchHTTPServer(unittest.TestCase):
