@@ -39,6 +39,13 @@ class FakeCoreClient:
             {"rel_dn": "OU=Lab2,OU=Workstations", "name": "Lab2"},
         ]
 
+    def get_groups(self, *, include_system: bool = False) -> list[dict[str, Any]]:
+        return [
+            {"name": "Teachers", "description": "Classroom teachers"},
+            {"name": "Lab-Coordinators", "description": "Lab supervisors"},
+            {"name": "lab1-teachers", "description": "Lab 1 faculty"},
+        ]
+
     def get_host_catalog(self) -> dict[str, dict[str, Any]]:
         return {
             "LAB1-PC01": {
@@ -67,6 +74,7 @@ def make_fake_ldap():
     users = {
         "admin1": ("Admin One", "adminpass", ["Domain Admins"]),
         "teacher1": ("Prof. Ada", "teachpass", ["Teachers", "lab1-teachers"]),
+        "labcoord": ("Coord Eva", "coordpass", ["Lab-Coordinators"]),
         "student1": ("Student Bob", "studpass", ["Domain Users"]),
     }
 
@@ -491,6 +499,85 @@ class TestLabwatchHTTPServer(unittest.TestCase):
             import time
             time.sleep(0.1)
         self.assertFalse(self.ctx.remote.get_agent_directive("LAB1-PC01")["active"])
+
+    def test_portal_access_groups_api_persistence_and_live_auth(self) -> None:
+        """Admin manages admin_groups/teacher_groups via Portal API with immediate auth effect & persistence."""
+        # 1. Narrowed default teacher_groups must NOT contain overly broad 'staff'
+        self.assertNotIn("staff", LabwatchConfig().teacher_groups)
+
+        # 2. Portal EN/ES i18n key parity
+        en = json.loads((SERVER_DIR / "portal" / "i18n" / "en.json").read_text(encoding="utf-8"))
+        es = json.loads((SERVER_DIR / "portal" / "i18n" / "es.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(en.keys()), set(es.keys()))
+
+        # 3. labcoord is initially denied (not in default teacher_groups)
+        st, _, _ = self._req("POST", "/api/v1/auth/login", {"username": "labcoord", "password": "coordpass"})
+        self.assertEqual(st, 403)
+
+        # 4. Teacher cannot read or modify /api/v1/settings/access or /api/v1/core/groups
+        t_cookie, t_csrf = self._login("teacher1", "teachpass")
+        st, _, _ = self._req("GET", "/api/v1/settings/access", headers={"Cookie": t_cookie})
+        self.assertEqual(st, 403)
+        st, _, _ = self._req("GET", "/api/v1/core/groups", headers={"Cookie": t_cookie})
+        self.assertEqual(st, 403)
+        st, _, _ = self._req(
+            "POST", "/api/v1/settings/access",
+            {"admin_groups": ["domain admins"], "teacher_groups": ["teachers"]},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 403)
+
+        # 5. Admin lists Core AD groups (includes Domain Admins + Core groups)
+        a_cookie, a_csrf = self._login("admin1", "adminpass")
+        st, _, raw = self._req("GET", "/api/v1/core/groups", headers={"Cookie": a_cookie})
+        self.assertEqual(st, 200)
+        gnames = [g["name"] for g in json.loads(raw)["groups"]]
+        self.assertIn("Domain Admins", gnames)
+        self.assertIn("Lab-Coordinators", gnames)
+
+        # 6. Admin cannot submit empty admin_groups or skip CSRF
+        st, _, _ = self._req(
+            "POST", "/api/v1/settings/access",
+            {"admin_groups": ["domain admins"], "teacher_groups": ["teachers"]},
+            {"Cookie": a_cookie},
+        )
+        self.assertEqual(st, 403)
+        st, _, _ = self._req(
+            "POST", "/api/v1/settings/access",
+            {"admin_groups": [], "teacher_groups": ["teachers"]},
+            {"Cookie": a_cookie, "X-CSRF-Token": a_csrf},
+        )
+        self.assertEqual(st, 400)
+
+        # 7. Admin adds Lab-Coordinators to teacher_groups -> persisted in state_dir & effective immediately
+        st, _, raw = self._req(
+            "POST", "/api/v1/settings/access",
+            {
+                "admin_groups": ["Domain Admins", "bad;group"],
+                "teacher_groups": ["Teachers", "Lab-Coordinators"],
+            },
+            {"Cookie": a_cookie, "X-CSRF-Token": a_csrf},
+        )
+        self.assertEqual(st, 200)
+        res = json.loads(raw)
+        self.assertEqual(res["admin_groups"], ["domain admins"])
+        self.assertEqual(res["teacher_groups"], ["teachers", "lab-coordinators"])
+        self.assertEqual(res["source"], "portal")
+
+        # Persisted file exists with 0640 and survives LabwatchConfig.from_files() reload
+        ov_path = Path(self.cfg.state_dir) / "access-groups.json"
+        self.assertTrue(ov_path.is_file())
+        self.assertEqual(oct(ov_path.stat().st_mode & 0o777), "0o640")
+        conf_tmp = self.base / "server.conf"
+        conf_tmp.write_text(f'STATE_DIR="{self.cfg.state_dir}"\n', encoding="utf-8")
+        reloaded = LabwatchConfig.from_files(conf_path=conf_tmp, core_conf_path=self.base / "missing.conf")
+        self.assertEqual(reloaded.teacher_groups, ["teachers", "lab-coordinators"])
+
+        # 8. labcoord can now sign in immediately with zero restart!
+        c_cookie, _ = self._login("labcoord", "coordpass")
+        st, _, raw_me = self._req("GET", "/api/v1/auth/me", headers={"Cookie": c_cookie})
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw_me)["user"]["role"], "teacher")
 
 
 if __name__ == "__main__":

@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-14
-- **Active milestone:** v2.1 P1 #1 **Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland)** — Implemented pure-stdlib RFC 6455 WebSocket↔VNC proxy on `:8443` (`server/app/remote.py`), native Debian 13 `novnc` serving (`/novnc/*`), on-demand client `krfb` Wayland controller (`client/agent/remote_vnc.py` with `org.kde.krfb` XDG `PermissionStore`, `app-org.kde.krfb@labwatch.service`, ephemeral `0600` `krfbrc`, `firewalld` server-IP-only rule), Wayland fractional `display_scale` pointer compensation (`kscreen-doctor -j` -> `noVNC` `absX`/`absY`), and embedded Portal interactive/view-only viewer (EN/ES). **Verified live E2E & pixel-accurate in browser on `v2-dc01` ↔ `V2-ARCH` (Plasma 6.8.4 Wayland @ `1.2x` scale)**; 13/13 unit/integration tests passing.
-- **Next agreed milestone:** Pair of simple group-driven access improvements agreed for next session: (1) `linux-ad-gpo` Machine GPO `sudo_groups` (`/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`), and (2) `labwatch` Portal AD Group picker for `admin_groups`, `teacher_groups`, and room `allowed_groups` (via Core `/api/v1/directory/groups`). See `docs/BACKLOG.md`.
+- **Last updated:** 2026-12-15
+- **Active milestone:** v2.1 P1 #2 **Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups`)** — Added Contract v1 Core group lookup (`GET /api/v1/core/groups` via Core `/api/v1/directory/groups`), admin-only `GET`/`POST /api/v1/settings/access` persisted cleanly to `/var/lib/labwatch/access-groups.json` (`0640`, compatible with unprivileged `User=labwatch` & read-only `/etc/labwatch/server.conf`, zero-restart live effect), reusable AD Group Chip Picker in the Teacher Portal (*Portal Access Groups* + *Manage Rooms* with quick Edit), and narrowed default `TEACHER_GROUPS` (removed `staff`). Builds on v2.1 P1 #1 **Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland)**; **14/14 unit/integration tests passing**.
+- **Next agreed milestone:** Evaluate remaining v2.1 P1 items in `docs/BACKLOG.md` (Offline-First Student Folder Sync or Classroom Printing Control) and coordinate with `linux-ad-gpo` next P1.
 
 ---
 

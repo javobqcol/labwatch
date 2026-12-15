@@ -89,6 +89,13 @@ class CoreContractClient:
             return data["ous"]
         return []
 
+    def get_groups(self, *, include_system: bool = False) -> list[dict[str, Any]]:
+        path = "/api/v1/directory/groups?include_system=1" if include_system else "/api/v1/directory/groups"
+        data = self._get_json(path)
+        if data and isinstance(data.get("groups"), list):
+            return data["groups"]
+        return []
+
     def get_host_catalog(self) -> dict[str, dict[str, Any]]:
         """Merge AD computer OU metadata with Core inventory (IP/MAC/distro/active_user)."""
         catalog: dict[str, dict[str, Any]] = {}

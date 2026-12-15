@@ -17,7 +17,7 @@ DC_FQDN=""
 SERVER_IP=""
 ORG_NAME=""
 ADMIN_GROUPS="${ADMIN_GROUPS:-domain admins,labwatch-admins}"
-TEACHER_GROUPS="${TEACHER_GROUPS:-teachers,docentes,staff,labwatch-teachers}"
+TEACHER_GROUPS="${TEACHER_GROUPS:-teachers,docentes,labwatch-teachers}"
 SKIP_PRESET="${SKIP_PRESET:-0}"
 APPLY_PRESET="${APPLY_PRESET:-0}"
 

@@ -292,6 +292,40 @@ label.host-select-wrap {
   padding: 8px 10px; border-radius: 8px;
   background: var(--surface2); border: 1px solid var(--border);
 }
+.room-list-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+/* AD Group Chip Picker */
+.group-picker { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 5px; min-height: 24px; align-items: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(37, 99, 235, 0.22); border: 1px solid rgba(59, 130, 246, 0.5);
+  color: var(--fg); border-radius: 999px; padding: 3px 9px; font-size: 12px;
+}
+.chip button {
+  background: transparent; border: none; color: var(--muted); cursor: pointer;
+  padding: 0 2px; font-size: 13px; line-height: 1; font-weight: 700;
+}
+.chip button:hover { color: #fca5a5; }
+.picker-dropdown {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 30;
+  margin-top: 3px; max-height: 180px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+}
+.picker-item {
+  padding: 7px 10px; cursor: pointer; font-size: 13px;
+  display: flex; justify-content: space-between; gap: 8px;
+  border-bottom: 1px solid rgba(39, 52, 73, 0.6);
+}
+.picker-item:last-child { border-bottom: none; }
+.picker-item:hover { background: rgba(37, 99, 235, 0.2); }
+.picker-item-desc { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52%; }
+.picker-empty { padding: 8px 10px; font-size: 12px; color: var(--muted); }
+.access-note {
+  padding: 9px 11px; border-radius: 8px; font-size: 12px; color: var(--muted);
+  background: rgba(37, 99, 235, 0.10); border: 1px solid rgba(59, 130, 246, 0.35);
+}
 
 /* Toast */
 .toast {

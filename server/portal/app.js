@@ -478,12 +478,193 @@
     inpPw.focus();
   }
 
+  function createGroupChipPicker({ availableGroups = [], initialGroups = [], placeholder = "" } = {}) {
+    const selected = [];
+    const addInitial = (arr) => {
+      selected.length = 0;
+      (Array.isArray(arr) ? arr : []).forEach((g) => {
+        const clean = String(g || "").trim().toLowerCase();
+        if (clean && !selected.includes(clean)) selected.push(clean);
+      });
+    };
+    addInitial(initialGroups);
+
+    const wrap = el("div", { class: "group-picker" });
+    const chipsEl = el("div", { class: "chip-list" });
+    const inp = el("input", { type: "text", placeholder: placeholder || t("ph_group_picker"), autocomplete: "off" });
+    const drop = el("div", { class: "picker-dropdown is-hidden" });
+
+    const renderChips = () => {
+      chipsEl.innerHTML = "";
+      if (!selected.length) {
+        chipsEl.appendChild(el("span", { class: "muted", text: t("picker_empty_selected") }));
+        return;
+      }
+      selected.forEach((g, idx) => {
+        const rm = el("button", {
+          type: "button", text: "×", title: t("btn_delete"),
+          onclick: () => { selected.splice(idx, 1); renderChips(); renderDropdown(); },
+        });
+        chipsEl.appendChild(el("span", { class: "chip" }, [el("span", { text: g }), rm]));
+      });
+    };
+
+    const addValue = (raw) => {
+      const clean = String(raw || "").trim().toLowerCase();
+      if (!clean) return;
+      if (!selected.includes(clean)) selected.push(clean);
+      inp.value = "";
+      renderChips();
+      renderDropdown();
+    };
+
+    const renderDropdown = () => {
+      const q = inp.value.trim().toLowerCase();
+      drop.innerHTML = "";
+      const hits = availableGroups.filter((g) => {
+        const name = String(g?.name || g || "").trim();
+        const desc = String(g?.description || "").trim();
+        if (!name || selected.includes(name.toLowerCase())) return false;
+        if (!q) return true;
+        return name.toLowerCase().includes(q) || desc.toLowerCase().includes(q);
+      }).slice(0, 30);
+
+      if (!hits.length) {
+        drop.appendChild(el("div", {
+          class: "picker-empty",
+          text: q ? t("picker_press_enter_custom", { val: inp.value.trim() }) : t("picker_no_groups"),
+        }));
+        return;
+      }
+      hits.forEach((g) => {
+        const name = String(g?.name || g || "").trim();
+        const desc = String(g?.description || "").trim();
+        const row = el("div", { class: "picker-item" }, [
+          el("span", { text: name }),
+          desc ? el("span", { class: "picker-item-desc", text: desc }) : null,
+        ]);
+        row.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          addValue(name);
+        });
+        drop.appendChild(row);
+      });
+    };
+
+    inp.addEventListener("focus", () => { renderDropdown(); drop.classList.remove("is-hidden"); });
+    inp.addEventListener("input", () => { renderDropdown(); drop.classList.remove("is-hidden"); });
+    inp.addEventListener("blur", () => setTimeout(() => drop.classList.add("is-hidden"), 150));
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === ",") {
+        ev.preventDefault();
+        const q = inp.value.trim();
+        if (!q) return;
+        const firstHit = availableGroups.find((g) => {
+          const name = String(g?.name || g || "").trim();
+          return name && !selected.includes(name.toLowerCase()) && name.toLowerCase() === q.toLowerCase();
+        });
+        addValue(firstHit ? (firstHit.name || firstHit) : q);
+      } else if (ev.key === "Backspace" && !inp.value && selected.length) {
+        selected.pop();
+        renderChips();
+        renderDropdown();
+      } else if (ev.key === "Escape") {
+        drop.classList.add("is-hidden");
+      }
+    });
+
+    renderChips();
+    wrap.append(chipsEl, inp, drop);
+    return {
+      el: wrap,
+      getValues: () => [...selected],
+      setValues: (arr) => { addInitial(arr); renderChips(); renderDropdown(); },
+    };
+  }
+
+  async function openAccessGroupsModal() {
+    let settings = { admin_groups: [], teacher_groups: [], source: "server.conf" };
+    let adGroups = [];
+    try {
+      const [sRes, gRes] = await Promise.all([
+        api("/api/v1/settings/access"),
+        api("/api/v1/core/groups").catch(() => ({ groups: [] })),
+      ]);
+      settings = sRes;
+      adGroups = gRes.groups || [];
+    } catch (err) {
+      showToast(err.message, true);
+      return;
+    }
+
+    const adminPicker = createGroupChipPicker({
+      availableGroups: adGroups,
+      initialGroups: settings.admin_groups || [],
+      placeholder: t("ph_group_picker"),
+    });
+    const teacherPicker = createGroupChipPicker({
+      availableGroups: adGroups,
+      initialGroups: settings.teacher_groups || [],
+      placeholder: t("ph_group_picker"),
+    });
+
+    openModal(t("modal_access_title"), [
+      el("div", { class: "access-note", text: t("access_hint") }),
+      el("label", {}, [t("fld_admin_groups"), adminPicker.el]),
+      el("label", {}, [t("fld_teacher_groups"), teacherPicker.el]),
+    ], [
+      { label: t("btn_cancel"), onClick: closeModal },
+      {
+        label: t("btn_save"), cls: "primary",
+        onClick: async () => {
+          const admins = adminPicker.getValues();
+          const teachers = teacherPicker.getValues();
+          if (!admins.length) {
+            showToast(t("err_admin_groups_required"), true);
+            return;
+          }
+          try {
+            await api("/api/v1/settings/access", {
+              method: "POST",
+              body: JSON.stringify({ admin_groups: admins, teacher_groups: teachers }),
+            });
+            showToast(t("msg_access_saved"));
+            closeModal();
+          } catch (err) {
+            showToast(err.message === "admin_groups_required" ? t("err_admin_groups_required") : err.message, true);
+          }
+        },
+      },
+    ]);
+  }
+
   async function openManageRoomsModal() {
     let ous = [];
+    let adGroups = [];
     try {
-      const res = await api("/api/v1/core/ous");
-      ous = res.ous || [];
+      const [ouRes, grpRes] = await Promise.all([
+        api("/api/v1/core/ous").catch(() => ({ ous: [] })),
+        api("/api/v1/core/groups").catch(() => ({ groups: [] })),
+      ]);
+      ous = ouRes.ous || [];
+      adGroups = grpRes.groups || [];
     } catch (_) {}
+
+    let editingId = "";
+    const inName = el("input", { type: "text", placeholder: "Computer Lab 1" });
+    const selType = el("select", {}, [
+      el("option", { value: "ou", text: t("match_ou") }),
+      el("option", { value: "prefix", text: t("match_prefix") }),
+      el("option", { value: "all", text: t("match_all") }),
+    ]);
+    const inVal = el("input", { type: "text", list: "core_ou_list", placeholder: "OU=Lab1,OU=Workstations" });
+    const dl = el("datalist", { id: "core_ou_list" }, ous.map((o) => el("option", { value: o.rel_dn || o.name })));
+    const grpPicker = createGroupChipPicker({
+      availableGroups: adGroups,
+      initialGroups: [],
+      placeholder: t("ph_group_picker"),
+    });
+    const inBcast = el("input", { type: "text", placeholder: "255.255.255.255" });
 
     const listEl = el("div", { class: "stack" });
     const renderList = () => {
@@ -494,30 +675,33 @@
             el("strong", { text: r.name }),
             el("div", { class: "muted", text: `${r.match_type}: ${r.match_value || "*"} · groups: ${(r.allowed_groups || []).join(", ") || "*"}` }),
           ]),
-          el("button", {
-            class: "btn danger sm", type: "button", text: t("btn_delete"),
-            onclick: async () => {
-              await api(`/api/v1/rooms/${encodeURIComponent(r.id)}`, { method: "DELETE" });
-              showToast(t("msg_room_deleted"));
-              await refreshRooms();
-              renderList();
-            },
-          }),
+          el("div", { class: "room-list-actions" }, [
+            el("button", {
+              class: "btn sm", type: "button", text: t("btn_edit"),
+              onclick: () => {
+                editingId = r.id;
+                inName.value = r.name || "";
+                selType.value = r.match_type || "prefix";
+                inVal.value = r.match_value || "";
+                grpPicker.setValues(r.allowed_groups || []);
+                inBcast.value = r.wol_broadcast || "";
+                inName.focus();
+              },
+            }),
+            el("button", {
+              class: "btn danger sm", type: "button", text: t("btn_delete"),
+              onclick: async () => {
+                await api(`/api/v1/rooms/${encodeURIComponent(r.id)}`, { method: "DELETE" });
+                showToast(t("msg_room_deleted"));
+                await refreshRooms();
+                renderList();
+              },
+            }),
+          ]),
         ]));
       });
     };
     renderList();
-
-    const inName = el("input", { type: "text", placeholder: "Computer Lab 1" });
-    const selType = el("select", {}, [
-      el("option", { value: "ou", text: t("match_ou") }),
-      el("option", { value: "prefix", text: t("match_prefix") }),
-      el("option", { value: "all", text: t("match_all") }),
-    ]);
-    const inVal = el("input", { type: "text", list: "core_ou_list", placeholder: "OU=Lab1,OU=Workstations" });
-    const dl = el("datalist", { id: "core_ou_list" }, ous.map((o) => el("option", { value: o.rel_dn || o.name })));
-    const inGrps = el("input", { type: "text", placeholder: "teachers-lab1, docentes" });
-    const inBcast = el("input", { type: "text", placeholder: "255.255.255.255" });
 
     openModal(t("modal_rooms_title"), [
       listEl,
@@ -525,7 +709,7 @@
       el("label", {}, [t("fld_room_name"), inName]),
       el("label", {}, [t("fld_match_type"), selType]),
       el("label", {}, [t("fld_match_value"), inVal]),
-      el("label", {}, [t("fld_allowed_groups"), inGrps]),
+      el("label", {}, [t("fld_allowed_groups"), grpPicker.el]),
       el("label", {}, [t("fld_wol_bcast"), inBcast]),
     ], [
       { label: t("btn_cancel"), onClick: closeModal },
@@ -533,15 +717,17 @@
         label: t("btn_save"), cls: "primary",
         onClick: async () => {
           try {
+            const payload = {
+              name: inName.value.trim(),
+              match_type: selType.value,
+              match_value: inVal.value.trim(),
+              allowed_groups: grpPicker.getValues(),
+              wol_broadcast: inBcast.value.trim(),
+            };
+            if (editingId) payload.id = editingId;
             await api("/api/v1/rooms", {
               method: "POST",
-              body: JSON.stringify({
-                name: inName.value.trim(),
-                match_type: selType.value,
-                match_value: inVal.value.trim(),
-                allowed_groups: inGrps.value.trim(),
-                wol_broadcast: inBcast.value.trim(),
-              }),
+              body: JSON.stringify(payload),
             });
             showToast(t("msg_room_saved"));
             closeModal();
@@ -577,6 +763,7 @@
     $("portal_domain").textContent = me.domain || "";
     $("user_pill").textContent = `${USER.display_name} (${USER.role})`;
     $("btn_manage_rooms").classList.toggle("is-hidden", USER.role !== "admin");
+    $("btn_access_groups").classList.toggle("is-hidden", USER.role !== "admin");
     $("login_view").classList.add("is-hidden");
     $("portal_view").classList.remove("is-hidden");
     await refreshRooms();
@@ -640,6 +827,7 @@
     });
 
     $("btn_manage_rooms").addEventListener("click", openManageRoomsModal);
+    $("btn_access_groups").addEventListener("click", openAccessGroupsModal);
     $("btn_mode_normal").addEventListener("click", () => setMode("normal"));
     $("btn_mode_exam").addEventListener("click", () => {
       $("exam_panel").classList.remove("is-hidden");

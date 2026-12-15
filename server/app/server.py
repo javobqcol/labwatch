@@ -18,7 +18,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import CONTRACT_VERSION, LABWATCH_VERSION
 from .auth_ad import ADAuthenticator
-from .config import LabwatchConfig
+from .config import (
+    LabwatchConfig,
+    load_access_groups_override,
+    sanitize_group_list,
+    save_access_groups_override,
+)
 from .core_client import CoreContractClient
 from .remote import RemoteSessionManager, bridge_websocket_to_vnc, compute_ws_accept, connect_vnc_with_retry
 from .rooms import RoomManager
@@ -79,6 +84,37 @@ class LabwatchContext:
         self.audit = audit or AuditLogger(config.audit_log)
         self.remote = remote or RemoteSessionManager(vnc_port=config.vnc_port)
         self.wol_sender = wol_sender
+        self._access_lock = threading.RLock()
+        self._access_source = "server.conf"
+        override = load_access_groups_override(config.state_dir)
+        if override:
+            self.config.admin_groups = list(override["admin_groups"])
+            self.config.teacher_groups = list(override["teacher_groups"])
+            self._access_source = "portal"
+
+    def get_access_groups(self) -> dict[str, Any]:
+        with self._access_lock:
+            return {
+                "admin_groups": list(self.config.admin_groups),
+                "teacher_groups": list(self.config.teacher_groups),
+                "source": self._access_source,
+            }
+
+    def update_access_groups(self, admin_groups_raw: Any, teacher_groups_raw: Any) -> dict[str, Any]:
+        admins = sanitize_group_list(admin_groups_raw)
+        teachers = sanitize_group_list(teacher_groups_raw)
+        if not admins:
+            raise ValueError("admin_groups_required")
+        with self._access_lock:
+            save_access_groups_override(self.config.state_dir, admins, teachers)
+            self.config.admin_groups = list(admins)
+            self.config.teacher_groups = list(teachers)
+            self._access_source = "portal"
+            return {
+                "admin_groups": list(admins),
+                "teacher_groups": list(teachers),
+                "source": "portal",
+            }
 
     def read_agent_token(self) -> str:
         p = Path(self.config.agent_token_file)
@@ -366,6 +402,24 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "ous": ctx.core.get_ous()})
             return
 
+        if path == "/api/v1/core/groups":
+            sess = self._require_session(admin_only=True)
+            if not sess:
+                return
+            raw_groups = ctx.core.get_groups(include_system=False)
+            groups_out = list(raw_groups)
+            if not any(str(g.get("name") or "").strip().lower() == "domain admins" for g in groups_out if isinstance(g, dict)):
+                groups_out.insert(0, {"name": "Domain Admins", "description": "Active Directory domain administrators", "is_system": True})
+            self._send_json({"ok": True, "groups": groups_out})
+            return
+
+        if path == "/api/v1/settings/access":
+            sess = self._require_session(admin_only=True)
+            if not sess:
+                return
+            self._send_json({"ok": True, **ctx.get_access_groups()})
+            return
+
         if path.startswith("/api/v1/screens/") and path.endswith(".jpg"):
             sess = self._require_session()
             if not sess:
@@ -492,6 +546,29 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             return
 
         # 3. Teacher / Admin Portal Mutations (require session + CSRF)
+        if path == "/api/v1/settings/access":
+            sess = self._require_session(require_csrf=True, admin_only=True)
+            if not sess:
+                return
+            body = self._read_json()
+            if body is None:
+                return
+            try:
+                updated = ctx.update_access_groups(body.get("admin_groups"), body.get("teacher_groups"))
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+                return
+            ctx.audit.record(
+                "settings.access_update",
+                actor=sess["u"],
+                target="access-groups",
+                ok=True,
+                ip=self._client_ip(),
+                details={"admin_groups": updated["admin_groups"], "teacher_groups": updated["teacher_groups"]},
+            )
+            self._send_json({"ok": True, **updated})
+            return
+
         if path == "/api/v1/rooms":
             sess = self._require_session(require_csrf=True, admin_only=True)
             if not sess:
