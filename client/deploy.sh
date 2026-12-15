@@ -89,7 +89,15 @@ if [ -z "$HOSTS_ARG" ]; then
 fi
 
 if [ "$DO_UNINSTALL" = "0" ] && [ ! -r "${CLIENT_DIR}/agent.token" ]; then
-    echo "⚠ ${CLIENT_DIR}/agent.token not found. Run './client/deploy.sh --fetch-creds' first." >&2
+    if [ -r /etc/labwatch/agent.token ]; then
+        install -m 0600 /etc/labwatch/agent.token "${CLIENT_DIR}/agent.token"
+    else
+        echo "▶ ${CLIENT_DIR}/agent.token not found — fetching automatically from ${DC_SSH_USER}@${SERVER_IP}..."
+        fetch_creds || {
+            echo "✘ Cannot deploy labwatch-agent without agent.token. Run './client/deploy.sh --fetch-creds' first." >&2
+            exit 1
+        }
+    fi
 fi
 
 if [ -z "$SUDO_PASS" ]; then

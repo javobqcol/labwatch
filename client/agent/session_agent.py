@@ -60,7 +60,61 @@ def _apply_audio_mute(muted: bool) -> None:
         )
 
 
+ATTENTION_UNIT = "labwatch-attention.service"
+
+
 def _sync_attention_overlay(config: ClientConfig, active: bool) -> None:
+    """Launch/stop the fullscreen Attention overlay in its own systemd --user transient unit.
+
+    Running directly via Popen inside Type=oneshot labwatch-agent.service causes systemd's
+    default KillMode=control-group to SIGTERM the overlay every 4s when the tick finishes.
+    """
+    systemd_run = shutil.which("systemd-run")
+    systemctl = shutil.which("systemctl")
+    if systemd_run and systemctl:
+        is_running = (
+            subprocess.run(
+                [systemctl, "--user", "is-active", "--quiet", ATTENTION_UNIT],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if active and not is_running:
+            subprocess.run(
+                [systemctl, "--user", "reset-failed", ATTENTION_UNIT],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                check=False,
+            )
+            cmd = [
+                systemd_run,
+                "--user",
+                f"--unit={ATTENTION_UNIT}",
+                "--collect",
+                "--quiet",
+                "--property=PartOf=graphical-session.target",
+                f"--setenv=PYTHONPATH={os.environ.get('PYTHONPATH') or '/usr/local/lib/labwatch'}",
+            ]
+            for env_k in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"):
+                if os.environ.get(env_k):
+                    cmd.append(f"--setenv={env_k}={os.environ[env_k]}")
+            cmd += [sys.executable, "-m", "agent.attention_ui", str(config.state_file)]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+        elif not active and is_running:
+            subprocess.run(
+                [systemctl, "--user", "stop", ATTENTION_UNIT],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        return
+
+    # Fallback when systemd --user is absent
     pid_file = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "labwatch-attention.pid"
     running_pid = 0
     if pid_file.is_file():

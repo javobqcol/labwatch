@@ -185,6 +185,27 @@ class TestLabwatchClientHooks(unittest.TestCase):
             self.assertFalse(sync_remote_vnc(rt))
         self.assertFalse((rt / "labwatch-vnc").exists())
 
+    def test_attention_overlay_runs_in_separate_systemd_user_unit(self) -> None:
+        """Attention overlay must launch via systemd-run --user so oneshot cgroup cleanup never kills it."""
+        from agent.session_agent import ATTENTION_UNIT, _sync_attention_overlay
+
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(list(cmd))
+            if "is-active" in cmd:
+                started = any("systemd-run" in c[0] for c in calls)
+                return mock.MagicMock(returncode=0 if started else 3)
+            return mock.MagicMock(returncode=0)
+
+        with mock.patch("agent.session_agent.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"), \
+             mock.patch("agent.session_agent.subprocess.run", side_effect=fake_run):
+            _sync_attention_overlay(self.cfg, True)
+            self.assertTrue(any("systemd-run" in c[0] and f"--unit={ATTENTION_UNIT}" in c for c in calls))
+
+            _sync_attention_overlay(self.cfg, False)
+            self.assertTrue(any("stop" in c and ATTENTION_UNIT in c for c in calls))
+
 
 if __name__ == "__main__":
     unittest.main()
