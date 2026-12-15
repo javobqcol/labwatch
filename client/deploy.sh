@@ -11,7 +11,18 @@ SERVER_URL="https://10.10.0.10:8443"
 CA_CERT="/etc/linux-ad-gpo/ca.pem"
 SSH_USER="sysadmin"
 DC_SSH_USER="admin"
+SSH_KEY_FILE="${SSH_KEY_FILE:-/root/.ssh/linux_ad_gpo_ed25519}"
+DEPLOY_SVC_USER="${DEPLOY_SVC_USER:-linux-ad-gpo-deploy}"
 
+if [ -r /etc/linux-ad-gpo/server.conf ]; then
+    # shellcheck source=/dev/null
+    source /etc/linux-ad-gpo/server.conf
+    [ -n "${SERVER_IP:-}" ] && SERVER_URL="https://${SERVER_IP}:8443"
+fi
+if [ -r /etc/labwatch/server.conf ]; then
+    _lw_port=$(awk -F= '/^LABWATCH_PORT=/{gsub(/"/,"",$2); print $2; exit}' /etc/labwatch/server.conf 2>/dev/null || true)
+    [ -n "$_lw_port" ] && SERVER_URL="https://${SERVER_IP}:${_lw_port}"
+fi
 if [ -r "${CLIENT_DIR}/client.conf" ]; then
     # shellcheck source=/dev/null
     source "${CLIENT_DIR}/client.conf"
@@ -61,7 +72,7 @@ _run_auth() {
 }
 
 HOSTS_ARG=""
-SUDO_PASS=""
+SUDO_PASS="${SUDO_PASS:-}"
 DO_FETCH=0
 DO_UNINSTALL=0
 
@@ -100,7 +111,7 @@ if [ "$DO_UNINSTALL" = "0" ] && [ ! -r "${CLIENT_DIR}/agent.token" ]; then
     fi
 fi
 
-if [ -z "$SUDO_PASS" ]; then
+if [ -z "$SUDO_PASS" ] && [ "${GPO_NON_INTERACTIVE:-0}" != "1" ]; then
     read -r -s -p "SSH / sudo password for ${SSH_USER}: " SUDO_PASS
     echo ""
 fi
@@ -123,20 +134,32 @@ else
 fi
 
 SSH_OPTS=(-o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new)
+if [ -r "$SSH_KEY_FILE" ]; then
+    SSH_OPTS+=(-i "$SSH_KEY_FILE" -o PreferredAuthentications=publickey,password)
+fi
+if [ -z "$SUDO_PASS" ]; then
+    SSH_OPTS+=(-o BatchMode=yes)
+fi
 IFS=',' read -r -a HOSTS <<< "$HOSTS_ARG"
 FAILED=0
 
 for h in "${HOSTS[@]}"; do
     h=$(printf '%s' "$h" | tr -d '[:space:]')
     [ -n "$h" ] || continue
+    EFF_USER="$SSH_USER"
+    if [ -z "$SUDO_PASS" ] && [ -r "$SSH_KEY_FILE" ] && [ "$SSH_USER" != "$DEPLOY_SVC_USER" ]; then
+        if ssh -T "${SSH_OPTS[@]}" "${DEPLOY_SVC_USER}@${h}" 'true' >/dev/null 2>&1; then
+            EFF_USER="$DEPLOY_SVC_USER"
+        fi
+    fi
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     if [ "$DO_UNINSTALL" = "1" ]; then
-        echo "▶ [$h] Uninstalling labwatch-agent..."
-        if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$TASK_SCRIPT" "${SSH_USER}@${h}:/tmp/labwatch_uninstall.sh"; then
+        echo "▶ [$h] Uninstalling labwatch-agent (user: ${EFF_USER})..."
+        if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$TASK_SCRIPT" "${EFF_USER}@${h}:/tmp/labwatch_uninstall.sh"; then
             echo "✘ [$h] SCP failed for uninstaller script." >&2; FAILED=$((FAILED + 1)); continue
         fi
-        _rcmd="set -e; IFS= read -r _P; trap 'rm -f /tmp/labwatch_uninstall.sh 2>/dev/null || true' EXIT; chmod 0700 /tmp/labwatch_uninstall.sh; printf '%s\n' \"\$_P\" | sudo -S -p '' bash -c 'exec bash \"\$1\" --yes </dev/null' _ /tmp/labwatch_uninstall.sh"
-        if printf '%s\n' "$SUDO_PASS" | _run_auth "$SUDO_PASS" ssh -T "${SSH_OPTS[@]}" "${SSH_USER}@${h}" "$_rcmd"; then
+        _rcmd="set -e; IFS= read -r _P; trap 'rm -f /tmp/labwatch_uninstall.sh 2>/dev/null || true' EXIT; chmod 0700 /tmp/labwatch_uninstall.sh; if [ \"\$(id -u)\" -eq 0 ]; then bash /tmp/labwatch_uninstall.sh --yes </dev/null; elif [ -n \"\$_P\" ]; then printf '%s\n' \"\$_P\" | sudo -S -p '' bash -c 'exec bash \"\$1\" --yes </dev/null' _ /tmp/labwatch_uninstall.sh; else sudo -n bash /tmp/labwatch_uninstall.sh --yes </dev/null; fi"
+        if printf '%s\n' "$SUDO_PASS" | _run_auth "$SUDO_PASS" ssh -T "${SSH_OPTS[@]}" "${EFF_USER}@${h}" "$_rcmd"; then
             echo "✔ [$h] labwatch-agent uninstalled."
         else
             echo "✘ [$h] Uninstall failed." >&2
@@ -144,20 +167,20 @@ for h in "${HOSTS[@]}"; do
         fi
         continue
     fi
-    echo "▶ [$h] Deploying labwatch-agent..."
-    if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$AGENT_TGZ" "${SSH_USER}@${h}:/tmp/labwatch-agent.tar.gz"; then
+    echo "▶ [$h] Deploying labwatch-agent (user: ${EFF_USER})..."
+    if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$AGENT_TGZ" "${EFF_USER}@${h}:/tmp/labwatch-agent.tar.gz"; then
         echo "✘ [$h] SCP failed for tarball." >&2; FAILED=$((FAILED + 1)); continue
     fi
     if [ -r "${CLIENT_DIR}/agent.token" ]; then
-        if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "${CLIENT_DIR}/agent.token" "${SSH_USER}@${h}:/tmp/labwatch-agent.token"; then
+        if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "${CLIENT_DIR}/agent.token" "${EFF_USER}@${h}:/tmp/labwatch-agent.token"; then
             echo "✘ [$h] SCP failed for agent.token." >&2; FAILED=$((FAILED + 1)); continue
         fi
     fi
-    if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$TASK_SCRIPT" "${SSH_USER}@${h}:/tmp/labwatch_install.sh"; then
+    if ! _run_auth "$SUDO_PASS" scp "${SSH_OPTS[@]}" "$TASK_SCRIPT" "${EFF_USER}@${h}:/tmp/labwatch_install.sh"; then
         echo "✘ [$h] SCP failed for installer script." >&2; FAILED=$((FAILED + 1)); continue
     fi
-    _rcmd="set -e; IFS= read -r _P; trap 'rm -f /tmp/labwatch_install.sh /tmp/labwatch-agent.tar.gz /tmp/labwatch-agent.token 2>/dev/null || true' EXIT; chmod 0700 /tmp/labwatch_install.sh; printf '%s\n' \"\$_P\" | sudo -S -p '' bash -c 'exec bash \"\$1\" </dev/null' _ /tmp/labwatch_install.sh"
-    if printf '%s\n' "$SUDO_PASS" | _run_auth "$SUDO_PASS" ssh -T "${SSH_OPTS[@]}" "${SSH_USER}@${h}" "$_rcmd"; then
+    _rcmd="set -e; IFS= read -r _P; trap 'rm -f /tmp/labwatch_install.sh /tmp/labwatch-agent.tar.gz /tmp/labwatch-agent.token 2>/dev/null || true' EXIT; chmod 0700 /tmp/labwatch_install.sh; if [ \"\$(id -u)\" -eq 0 ]; then bash /tmp/labwatch_install.sh </dev/null; elif [ -n \"\$_P\" ]; then printf '%s\n' \"\$_P\" | sudo -S -p '' bash -c 'exec bash \"\$1\" </dev/null' _ /tmp/labwatch_install.sh; else sudo -n bash /tmp/labwatch_install.sh </dev/null; fi"
+    if printf '%s\n' "$SUDO_PASS" | _run_auth "$SUDO_PASS" ssh -T "${SSH_OPTS[@]}" "${EFF_USER}@${h}" "$_rcmd"; then
         echo "✔ [$h] labwatch-agent deployed."
     else
         echo "✘ [$h] Deployment failed." >&2

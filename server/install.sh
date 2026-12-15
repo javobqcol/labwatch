@@ -99,6 +99,18 @@ if [ -f "${SCRIPT_DIR}/uninstall.sh" ]; then
 fi
 chmod -R a+rX /opt/labwatch/server
 
+# 4b. Stage client bundle under /opt/labwatch/client/ for Contract v1 client_deploy hook
+REPO_CLIENT_DIR="${SCRIPT_DIR}/../client"
+if [ -f "${REPO_CLIENT_DIR}/deploy.sh" ]; then
+    install -d -m 0755 /opt/labwatch/client/lib /opt/labwatch/client/agent
+    install -m 0755 -o root -g root "${REPO_CLIENT_DIR}/deploy.sh" /opt/labwatch/client/deploy.sh
+    [ -f "${REPO_CLIENT_DIR}/uninstall.sh" ] && install -m 0755 -o root -g root "${REPO_CLIENT_DIR}/uninstall.sh" /opt/labwatch/client/uninstall.sh
+    cp -a "${REPO_CLIENT_DIR}/lib/." /opt/labwatch/client/lib/
+    cp -a "${REPO_CLIENT_DIR}/agent/." /opt/labwatch/client/agent/
+    chown -R root:root /opt/labwatch/client
+    chmod -R a+rX /opt/labwatch/client
+fi
+
 # 5. Scoped Core API token (extension:read), agent token, and HMAC session secret
 if [ -n "$CORE_TOKEN" ]; then
     (umask 077; printf '%s\n' "$CORE_TOKEN" > /etc/labwatch/core-read.token)

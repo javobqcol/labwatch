@@ -133,6 +133,13 @@ def build_extension_manifest(
     }
     if health_url.strip():
         manifest["health_url"] = health_url.strip()
+    manifest["client_deploy"] = {
+        "script": "/opt/labwatch/client/deploy.sh",
+        "label": {
+            "en": "Install / Update LabWatch Agent",
+            "es": "Instalar / Actualizar Agente LabWatch",
+        },
+    }
     manifest["wizard_presets"] = json.loads(json.dumps(WIZARD_PRESETS))
     return manifest
 
