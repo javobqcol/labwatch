@@ -85,18 +85,28 @@ class ScreenStore:
         except (TypeError, ValueError):
             scale = 1.0
         now = time.time()
+        clean_user = str(active_user or "").strip()
+        eff_state = str(session_state or ("active" if clean_user else "sddm")).strip().lower()
+        if not clean_user and eff_state != "offline":
+            eff_state = "sddm"
         with self._lock:
             hb = self._heartbeats.setdefault(safe, {"host": safe})
             hb.update({
                 "host": safe,
                 "ip": ip or hb.get("ip", ""),
-                "active_user": active_user,
-                "session_state": session_state or ("active" if active_user else "sddm"),
+                "active_user": clean_user,
+                "session_state": eff_state,
                 "mode": mode or "normal",
                 "agent_version": agent_version or hb.get("agent_version", ""),
                 "display_scale": scale,
                 "last_seen_ts": now,
             })
+            if not clean_user or eff_state == "sddm":
+                hb["last_screen_ts"] = 0.0
+                try:
+                    (self.screens_dir / f"{safe}.jpg").unlink(missing_ok=True)
+                except OSError:
+                    pass
             return dict(hb)
 
     def get_host_status(self, host: str) -> dict[str, Any]:
@@ -106,16 +116,28 @@ class ScreenStore:
             hb = dict(self._heartbeats.get(safe) or {})
         last_seen = float(hb.get("last_seen_ts") or 0.0)
         online = bool(last_seen and (now - last_seen) <= self.online_ttl_sec)
-        has_screen = bool(safe and (self.screens_dir / f"{safe}.jpg").is_file() and online)
+        active_user = str(hb.get("active_user") or "") if online else ""
+        eff_state = "offline" if not online else str(hb.get("session_state") or ("active" if active_user else "sddm"))
+        last_screen = float(hb.get("last_screen_ts") or 0.0)
+        screen_ttl = max(self.online_ttl_sec, 30.0)
+        screen_fresh = bool(last_screen and (now - last_screen) <= screen_ttl)
+        has_screen = bool(
+            safe
+            and online
+            and eff_state != "sddm"
+            and active_user
+            and screen_fresh
+            and (self.screens_dir / f"{safe}.jpg").is_file()
+        )
         return {
             "online": online,
-            "active_user": str(hb.get("active_user") or ""),
-            "session_state": str(hb.get("session_state") or ("offline" if not online else "sddm")),
+            "active_user": active_user,
+            "session_state": eff_state,
             "reported_mode": str(hb.get("mode") or "normal"),
             "display_scale": float(hb.get("display_scale") or 1.0),
             "has_screen": has_screen,
             "last_seen_ts": int(last_seen) if last_seen else 0,
-            "last_screen_ts": int(hb.get("last_screen_ts") or 0),
+            "last_screen_ts": int(last_screen) if (has_screen and last_screen) else 0,
         }
 
     def list_known_hosts(self) -> list[str]:

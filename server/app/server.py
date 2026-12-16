@@ -154,7 +154,7 @@ class LabwatchContext:
                 "distro": meta.get("distro", ""),
                 "ad_enabled": bool(meta.get("ad_enabled", True)),
                 "online": live["online"],
-                "active_user": live["active_user"] or meta.get("active_user", ""),
+                "active_user": live["active_user"] if live["online"] else "",
                 "session_state": live["session_state"],
                 "effective_mode": eff_mode,
                 "effective_mute": eff_mute,

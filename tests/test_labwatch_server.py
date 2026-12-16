@@ -579,6 +579,30 @@ class TestLabwatchHTTPServer(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(raw_me)["user"]["role"], "teacher")
 
+    def test_stale_screen_cleared_on_logout_to_sddm(self) -> None:
+        from app.screens import ScreenStore
+
+        screens_dir = self.base / "screens-logout"
+        store = ScreenStore(screens_dir, online_ttl_sec=25.0)
+        jpg = b"\xff\xd8\xff\xe0MOCKSCREEN" * 4
+
+        store.record_heartbeat("LAB-01", ip="10.10.0.101", active_user="alice", session_state="active")
+        self.assertTrue(store.save_screen("LAB-01", jpg))
+        st1 = store.get_host_status("LAB-01")
+        self.assertTrue(st1["online"])
+        self.assertTrue(st1["has_screen"])
+        self.assertEqual(st1["active_user"], "alice")
+        self.assertTrue((screens_dir / "LAB-01.jpg").is_file())
+
+        # User logs out -> SDDM heartbeat clears stale JPEG and flips has_screen=False
+        store.record_heartbeat("LAB-01", ip="10.10.0.101", active_user="", session_state="sddm")
+        st2 = store.get_host_status("LAB-01")
+        self.assertTrue(st2["online"])
+        self.assertFalse(st2["has_screen"])
+        self.assertEqual(st2["active_user"], "")
+        self.assertEqual(st2["session_state"], "sddm")
+        self.assertFalse((screens_dir / "LAB-01.jpg").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
