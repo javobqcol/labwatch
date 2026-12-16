@@ -37,6 +37,7 @@ Options:
   --teacher-groups <csv>     AD groups granted teacher role
   --apply-preset             Apply classroom starter GPOs if domain has no GPOs yet
   --skip-preset              Skip classroom starter preset prompt
+  --yes, -y                  Non-interactive install (skips interactive preset prompt)
   -h, --help                 Show this help and exit
 
 Examples:
@@ -57,6 +58,7 @@ while [ "$#" -gt 0 ]; do
         --teacher-groups) TEACHER_GROUPS="$2"; shift 2 ;;
         --apply-preset)   APPLY_PRESET=1; shift ;;
         --skip-preset)    SKIP_PRESET=1; shift ;;
+        --yes|-y)         SKIP_PRESET=1; shift ;;
         -h|--help)        usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -94,7 +96,11 @@ if ! id -u labwatch >/dev/null 2>&1; then
     useradd --system --no-create-home --shell /usr/sbin/nologin labwatch
 fi
 
-install -d -m 0755 /opt/labwatch/server /etc/labwatch /etc/labwatch/pki /var/lib/labwatch /var/log/labwatch /run/labwatch/screens
+install -d -m 0755 /opt/labwatch/server /etc/labwatch/pki /var/lib/labwatch /var/log/labwatch /run/labwatch/screens
+install -d -m 0770 -o root -g labwatch /etc/labwatch
+chown root:labwatch /etc/labwatch /etc/labwatch/pki
+chmod 0770 /etc/labwatch
+chmod 0750 /etc/labwatch/pki
 chown -R labwatch:labwatch /var/lib/labwatch /var/log/labwatch /run/labwatch
 
 # 4. Install Python application, helper scripts & bilingual Teacher Portal assets
