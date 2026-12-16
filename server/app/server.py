@@ -145,6 +145,7 @@ class LabwatchContext:
             live = self.screens.get_host_status(h_name)
             override = (room.get("host_overrides") or {}).get(h_name) or {}
             eff_mode = override.get("mode") or room.get("mode") or "normal"
+            eff_mute = bool(override["mute_speakers"]) if "mute_speakers" in override else bool(room.get("mute_speakers", False))
             hosts_out.append({
                 "host": h_name,
                 "ou_rel": meta.get("ou_rel", ""),
@@ -156,6 +157,7 @@ class LabwatchContext:
                 "active_user": live["active_user"] or meta.get("active_user", ""),
                 "session_state": live["session_state"],
                 "effective_mode": eff_mode,
+                "effective_mute": eff_mute,
                 "override": override,
                 "display_scale": live.get("display_scale", 1.0),
                 "has_screen": live["has_screen"],
@@ -677,7 +679,12 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                     return
                 try:
                     ov = ctx.rooms.set_host_override(
-                        room_id, host, mode=body.get("mode"), message=body.get("message"), actor=sess["u"],
+                        room_id,
+                        host,
+                        mode=body.get("mode"),
+                        message=body.get("message"),
+                        mute_speakers=body.get("mute_speakers"),
+                        actor=sess["u"],
                     )
                 except ValueError as exc:
                     self._send_json({"ok": False, "error": str(exc)}, 400)

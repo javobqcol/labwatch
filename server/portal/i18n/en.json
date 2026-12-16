@@ -26,6 +26,8 @@
   "no_screen": "No live screen",
   "btn_lock_host": "Lock",
   "btn_unlock_host": "Release",
+  "btn_mute_host": "Mute speakers",
+  "btn_unmute_host": "Unmute speakers",
   "btn_wol_host": "Wake",
   "btn_poweroff_host": "Power Off",
   "btn_cancel": "Cancel",

@@ -26,6 +26,8 @@
   "no_screen": "Sin vista previa",
   "btn_lock_host": "Bloquear",
   "btn_unlock_host": "Liberar",
+  "btn_mute_host": "Silenciar parlantes",
+  "btn_unmute_host": "Activar sonido",
   "btn_wol_host": "Encender",
   "btn_poweroff_host": "Apagar",
   "btn_cancel": "Cancelar",

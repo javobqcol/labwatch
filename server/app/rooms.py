@@ -251,11 +251,24 @@ class RoomManager:
                 st["exam_allowlist"] = _normalize_url_list(exam_allowlist)
             if mute_speakers is not None:
                 st["mute_speakers"] = bool(mute_speakers)
+                # Toggling room-wide audio mute resets per-host speaker overrides so the whole room follows
+                ov_map = st.get("host_overrides") or {}
+                for hk in list(ov_map.keys()):
+                    if isinstance(ov_map[hk], dict) and "mute_speakers" in ov_map[hk]:
+                        ov_map[hk].pop("mute_speakers", None)
+                        if not ov_map[hk]:
+                            ov_map.pop(hk, None)
             if message is not None:
                 st["message"] = str(message).strip()[:240]
             if m == "normal":
-                # Clearing room back to normal resets per-host lock overrides
-                st["host_overrides"] = {}
+                # Clearing room back to normal resets per-host lock/mode overrides (preserves speaker mute)
+                ov_map = st.get("host_overrides") or {}
+                for hk in list(ov_map.keys()):
+                    if isinstance(ov_map[hk], dict):
+                        ov_map[hk].pop("mode", None)
+                        ov_map[hk].pop("message", None)
+                        if not ov_map[hk]:
+                            ov_map.pop(hk, None)
             st["updated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             st["updated_by"] = actor
             self._save_state_unlocked()
@@ -268,6 +281,7 @@ class RoomManager:
         *,
         mode: str | None = None,
         message: str | None = None,
+        mute_speakers: Any = None,
         actor: str = "",
     ) -> dict[str, Any]:
         h_up = str(host or "").strip().upper()
@@ -278,18 +292,28 @@ class RoomManager:
                 raise KeyError(f"Room '{room_id}' not found")
             st = self._get_room_state_unlocked(room_id)
             overrides = st.setdefault("host_overrides", {})
-            if mode == "inherit" or (mode is None and message is None):
+            if mode is None and message is None and mute_speakers is None:
                 overrides.pop(h_up, None)
             else:
                 cur = dict(overrides.get(h_up) or {})
-                if mode is not None:
+                if mode == "inherit":
+                    cur.pop("mode", None)
+                    cur.pop("message", None)
+                elif mode is not None:
                     m = str(mode).strip().lower()
                     if m not in VALID_MODES:
                         raise ValueError(f"Invalid mode: {mode}")
                     cur["mode"] = m
                 if message is not None:
                     cur["message"] = str(message).strip()[:240]
-                overrides[h_up] = cur
+                if mute_speakers == "inherit":
+                    cur.pop("mute_speakers", None)
+                elif mute_speakers is not None:
+                    cur["mute_speakers"] = bool(mute_speakers)
+                if cur:
+                    overrides[h_up] = cur
+                else:
+                    overrides.pop(h_up, None)
             st["updated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             st["updated_by"] = actor
             self._save_state_unlocked()
@@ -362,6 +386,7 @@ class RoomManager:
             mode = override.get("mode") or st.get("mode") or "normal"
             msg = override.get("message") if "message" in override else (st.get("message") or "")
             poweroff = h_up in (st.get("poweroff_queue") or {})
+            eff_mute = bool(override["mute_speakers"]) if "mute_speakers" in override else bool(st.get("mute_speakers", False))
             return {
                 "ok": True,
                 "host": h_up,
@@ -369,7 +394,7 @@ class RoomManager:
                 "room_name": room["name"],
                 "mode": mode,
                 "exam_allowlist": list(st.get("exam_allowlist") or []),
-                "mute_speakers": bool(st.get("mute_speakers", False)),
+                "mute_speakers": eff_mute,
                 "message": str(msg or ""),
                 "poweroff": poweroff,
                 "focus": self.is_host_focused(h_up),
