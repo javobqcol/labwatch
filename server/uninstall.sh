@@ -13,11 +13,20 @@ usage() {
     cat << 'EOF_USAGE'
 Usage: sudo ./server/uninstall.sh [options]
 
+Cleanly uninstall labwatch-server (:8443), revoke its Core API token, and
+remove its Contract v1 manifest without touching linux-ad-gpo Core.
+
 Options:
   --yes, -y        Uninstall without interactive confirmation
-  --purge          Also remove /etc/labwatch, /var/lib/labwatch, /var/log/labwatch and system user 'labwatch'
-  --clean-preset   Also remove optional labwatch-* classroom starter GPOs (via apply-classroom-preset.sh --clean)
-  -h, --help       Show this help
+  --purge          Also remove /etc/labwatch, /var/lib/labwatch, /var/log/labwatch and user 'labwatch'
+  --clean-preset   Also remove optional labwatch-* classroom starter GPOs
+  -h, --help       Show this help and exit
+
+Examples:
+  sudo ./server/uninstall.sh
+  sudo ./server/uninstall.sh --yes --purge --clean-preset
+
+See also: man labwatch(8)
 EOF_USAGE
 }
 
@@ -68,8 +77,9 @@ if command -v linux-ad-gpo-token >/dev/null 2>&1; then
     linux-ad-gpo-token revoke labwatch-server >/dev/null 2>&1 || true
 fi
 
-# 4. Remove application tree and runtime directory
+# 4. Remove application tree, man page, and runtime directory
 rm -rf /opt/labwatch /run/labwatch
+rm -f /usr/local/share/man/man8/labwatch.8
 
 # 5. Optional full data/config purge
 if [ "$PURGE" = "1" ]; then

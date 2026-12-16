@@ -1,0 +1,91 @@
+.TH LABWATCH 8 "2026-12-16" "labwatch 2.1" "System Administration Manual"
+.SH NAME
+labwatch \- classroom monitoring and control extension for linux-ad-gpo
+.SH SYNOPSIS
+.B sudo /opt/labwatch/server/install.sh
+[\fB\-\-port\fR \fI8443\fR] [\fB\-\-admin\-groups\fR \fIcsv\fR] [\fB\-\-teacher\-groups\fR \fIcsv\fR]
+.br
+.B sudo /opt/labwatch/server/uninstall.sh
+[\fB\-\-yes\fR] [\fB\-\-purge\fR] [\fB\-\-clean\-preset\fR]
+.br
+.B /opt/labwatch/client/deploy.sh
+\fB\-\-host\fR \fIh1,h2\fR [\fB\-\-ssh\-user\fR \fIuser\fR] [\fB\-\-uninstall\fR]
+.SH DESCRIPTION
+.B labwatch
+is Extension #1 built on top of \fBlinux-ad-gpo\fR (Extension Contract v1).
+It provides real-time classroom thumbnail monitoring, multi-room isolation,
+Attention and Exam modes, per-host speaker mute, Wake-on-LAN / remote poweroff,
+and on-demand interactive remote control (noVNC over WebSocket + Wayland
+\fBkrfb\fR) through an independent HTTPS Teacher Portal on port \fB8443\fR.
+.PP
+Teachers authenticate directly against Active Directory (LDAPS/StartTLS) and
+never require Cockpit (:9090) or \fBsudo\fR access on the Domain Controller.
+.SH ARCHITECTURE & CONTRACT V1
+.IP \(bu 2
+Consumes \fI/etc/linux-ad-gpo/server.conf\fR and \fI/api/v1/{directory,inventory}\fR
+using a scoped \fBextension:read\fR token (\fI/etc/labwatch/core-read.token\fR).
+.IP \(bu 2
+Registers \fI/etc/linux-ad-gpo/extensions.d/labwatch.json\fR (including optional
+\fBwizard_presets\fR and \fBclient_deploy\fR hook for Cockpit \fBclient-deploy\fR).
+.IP \(bu 2
+Workstation agents integrate strictly through Contract v1 \fB*.d/\fR drop-ins
+(\fB20-labwatch.*\fR) and never mutate core-owned files or
+\fI$HOME/.config/kdeglobals\fR.
+.SH SYSTEMD UNITS
+.TP
+.B labwatch-server.service
+Unified HTTPS (:8443) Teacher Portal, WebSocket VNC proxy, and agent API.
+.TP
+.B run-labwatch-screens.mount
+RAM-backed tmpfs (\fI/run/labwatch/screens\fR) for live classroom thumbnails.
+.TP
+.B labwatch-heartbeat.timer\fR, \fBlabwatch-heartbeat.service
+Workstation root heartbeat & remote command poller (poweroff, browser/USB hooks).
+.TP
+.B labwatch-agent.timer\fR, \fBlabwatch-agent.service
+Per-user Plasma 6 Wayland session agent (thumbnails, Attention Mode, mute, on-demand \fBkrfb\fR).
+.SH FILES
+.TP
+.I /etc/labwatch/server.conf
+Server port, AD group role mappings, and Core API connection settings.
+.TP
+.I /etc/labwatch/core-read.token
+Scoped \fBextension:read\fR token for \fBlinux-ad-gpo-api\fR.
+.TP
+.I /etc/labwatch/agent.token
+Shared secret token used by workstation \fBlabwatch-agent\fR instances.
+.TP
+.I /var/lib/labwatch/rooms.json
+Configured classrooms, assigned OUs/hosts, and authorized teacher groups.
+.TP
+.I /var/log/labwatch/audit.jsonl
+Append-only audit log of teacher logins, mode switches, and remote control sessions.
+.SH EXAMPLES
+Check server health and Contract v1 registration:
+.PP
+.RS 4
+.EX
+linux-ad-gpo-ext status labwatch
+systemctl status labwatch-server
+.EE
+.RE
+.PP
+Deploy or update \fBlabwatch-agent\fR across classroom workstations:
+.PP
+.RS 4
+.EX
+sudo /opt/labwatch/client/deploy.sh --host 10.0.10.50,10.0.10.51 --ssh-user linux-ad-gpo-deploy
+.EE
+.RE
+.PP
+Uninstall \fBlabwatch\fR cleanly from the server (preserving Core):
+.PP
+.RS 4
+.EX
+sudo linux-ad-gpo-ext uninstall labwatch --yes
+.EE
+.RE
+.SH SEE ALSO
+.BR linux-ad-gpo (8)
+.SH LICENSE
+GNU General Public License v3.0 or later (GPL-3.0-or-later).

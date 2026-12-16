@@ -25,6 +25,10 @@ usage() {
     cat << 'EOF_USAGE'
 Usage: sudo ./server/install.sh [options]
 
+Install labwatch-server (Extension #1 for linux-ad-gpo): unified HTTPS :8443
+Teacher Portal, WebSocket noVNC remote control proxy, and workstation agent API.
+Integrates strictly through linux-ad-gpo Extension Contract v1.
+
 Options:
   --port <port>              Unified HTTPS port (default: 8443)
   --core-url <url>           Override linux-ad-gpo Core API URL
@@ -33,7 +37,14 @@ Options:
   --teacher-groups <csv>     AD groups granted teacher role
   --apply-preset             Apply classroom starter GPOs if domain has no GPOs yet
   --skip-preset              Skip classroom starter preset prompt
-  -h, --help                 Show this help
+  -h, --help                 Show this help and exit
+
+Examples:
+  sudo ./server/install.sh
+  sudo ./server/install.sh --port 8443 --skip-preset
+  sudo ./server/install.sh --teacher-groups "teachers,faculty" --apply-preset
+
+See also: man labwatch(8), man linux-ad-gpo(8)
 EOF_USAGE
 }
 
@@ -72,7 +83,7 @@ if [ -z "$CORE_API_URL" ]; then
     CORE_API_URL="${_scheme}://127.0.0.1:${GPO_API_PORT}"
 fi
 
-echo "==> Installing labwatch-server v2.0 (domain: ${DOMAIN}, HTTPS :${LABWATCH_PORT})"
+echo "==> Installing labwatch-server v2.1 (domain: ${DOMAIN}, HTTPS :${LABWATCH_PORT})"
 
 # 2. Packages (ldap-utils for LDAPS/StartTLS AD authentication, openssl for TLS cert, novnc for interactive remote control)
 DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
@@ -109,6 +120,15 @@ if [ -f "${REPO_CLIENT_DIR}/deploy.sh" ]; then
     cp -a "${REPO_CLIENT_DIR}/agent/." /opt/labwatch/client/agent/
     chown -R root:root /opt/labwatch/client
     chmod -R a+rX /opt/labwatch/client
+fi
+
+# 4c. Install man page labwatch(8)
+if [ -f "${SCRIPT_DIR}/../docs/man/labwatch.8" ]; then
+    install -d -m 0755 /usr/local/share/man/man8
+    install -m 0644 -o root -g root "${SCRIPT_DIR}/../docs/man/labwatch.8" /usr/local/share/man/man8/labwatch.8
+    if command -v mandb >/dev/null 2>&1; then
+        mandb -q /usr/local/share/man >/dev/null 2>&1 || true
+    fi
 fi
 
 # 5. Scoped Core API token (extension:read), agent token, and HMAC session secret

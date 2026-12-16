@@ -35,14 +35,28 @@ usage() {
     cat << 'EOF_USAGE'
 Usage: deploy.sh [options]
 
+Deploy or uninstall labwatch-agent on KDE Plasma 6 workstations joined to
+linux-ad-gpo (Arch Linux, Fedora KDE, Debian/Kubuntu, openSUSE Tumbleweed).
+
 Options:
-  --host <h1,h2>      Comma-separated target workstations (hostname or IP)
-  --ssh-user <user>   Local sudo user on target workstations
-  --ssh-pass <pass>   SSH / sudo password (prompted if omitted)
+  --host <h1,h2>      Target workstations (hostname or IP; repeatable or comma-separated)
+  --ssh-user <user>   Local sudo user or 'linux-ad-gpo-deploy' on target workstations
+  --ssh-pass <pass>   SSH / sudo password (prompted if omitted and no key auth)
   --server-url <url>  Override LabWatch HTTPS :8443 URL
   --fetch-creds       Download /etc/labwatch/agent.token from server into client/
   --uninstall         Uninstall labwatch-agent cleanly from target workstations
-  -h, --help          Show this help
+  -h, --help          Show this help and exit
+
+Environment variables:
+  GPO_NON_INTERACTIVE=1   Fail instead of prompting for passwords
+  SSH_KEY_FILE=<path>     Private SSH key (default: /root/.ssh/linux_ad_gpo_ed25519)
+
+Examples:
+  ./client/deploy.sh --fetch-creds
+  ./client/deploy.sh --host 10.0.10.50,10.0.10.51 --ssh-user linux-ad-gpo-deploy
+  ./client/deploy.sh --host 10.0.10.50 --ssh-user linux-ad-gpo-deploy --uninstall
+
+See also: man labwatch(8)
 EOF_USAGE
 }
 

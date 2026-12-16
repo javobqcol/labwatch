@@ -11,9 +11,17 @@ usage() {
     cat << 'EOF_USAGE'
 Usage: sudo ./client/uninstall.sh [options]
 
+Cleanly remove labwatch-agent and all 5 labwatch Contract v1 *.d/ hooks
+from this workstation without mutating any linux-ad-gpo Core files.
+
 Options:
   --yes, -y    Uninstall without interactive confirmation
-  -h, --help   Show this help
+  -h, --help   Show this help and exit
+
+Example:
+  sudo ./client/uninstall.sh --yes
+
+See also: man labwatch(8)
 EOF_USAGE
 }
 
