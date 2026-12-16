@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-15
-- **Active milestone:** v2.1 P1 #2 **Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups`)** — Added Contract v1 Core group lookup (`GET /api/v1/core/groups` via Core `/api/v1/directory/groups`), admin-only `GET`/`POST /api/v1/settings/access` persisted cleanly to `/var/lib/labwatch/access-groups.json` (`0640`, compatible with unprivileged `User=labwatch` & read-only `/etc/labwatch/server.conf`, zero-restart live effect), reusable AD Group Chip Picker in the Teacher Portal (*Portal Access Groups* + *Manage Rooms* with quick Edit), and narrowed default `TEACHER_GROUPS` (removed `staff`). Also hardened Attention overlay to run in its own `labwatch-attention.service` systemd user unit (preventing oneshot cgroup SIGTERM flicker) and made `client/deploy.sh` auto-fetch `agent.token`. Builds on v2.1 P1 #1 **Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland)**; **15/15 unit/integration tests passing**.
-- **Next agreed milestone:** Evaluate remaining v2.1 P1 items in `docs/BACKLOG.md` (Offline-First Student Folder Sync or Classroom Printing Control) and coordinate with `linux-ad-gpo` next P1.
+- **Active milestone:** **v2.1 Feature-Complete** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups` via Contract v1), Contract v1 `client_deploy` hook (`extensions.d/labwatch.json` + `/opt/labwatch/client/deploy.sh`), hardened `labwatch-attention.service` systemd user unit (no 4s flicker), and per-host speaker mute override in host cards (`0eff389`). **15/15 unit/integration tests passing**, live on `v2-dc01`.
+- **Next agreed milestone:** Push `labwatch` `main` to GitHub (switch HTTPS remote to SSH), run clean-install audit/dry-run with `linux-ad-gpo`, publish `v2.1.0` release, then v2.2 (`BACKLOG.md`: Remote Control transparency notice + Instant Open URL / room message).
 
 ---
 
