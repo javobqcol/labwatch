@@ -12,6 +12,16 @@
 
 ---
 
+## Screenshots
+
+![LabWatch Teacher Portal Classroom Grid](docs/screenshots/portal-grid.png)
+*Standalone HTTPS `:8443` Teacher Portal: multi-room selector, Normal / Exam / Attention modes, per-host mute, Wake-on-LAN, and live workstation thumbnails (including AD `thumbnailPhoto` on lockscreen).*
+
+![LabWatch On-Demand Interactive Remote Control (noVNC + Wayland krfb)](docs/screenshots/remote-control-novnc.png)
+*On-demand interactive remote control over HTTPS `:8443` (WebSocket noVNC proxy + Plasma 6 Wayland `krfb` with fractional display scaling compensation).*
+
+---
+
 ## Architecture Overview
 
 ```mermaid

@@ -12,6 +12,16 @@
 
 ---
 
+## Capturas de pantalla
+
+![Portal Docente LabWatch — Grilla de Aula](docs/screenshots/portal-grid.png)
+*Portal Docente HTTPS `:8443` independiente: selector multi-aula, modos Normal / Examen / Atención, silencio por equipo, Wake-on-LAN y miniaturas en vivo (con foto de perfil AD en pantalla de bloqueo).*
+
+![LabWatch — Control Remoto Interactivo bajo demanda (noVNC + krfb Wayland)](docs/screenshots/remote-control-novnc.png)
+*Control remoto interactivo bajo demanda sobre HTTPS `:8443` (proxy WebSocket noVNC + `krfb` en Plasma 6 Wayland con compensación de escalado fraccional).*
+
+---
+
 ## Arquitectura
 
 ```mermaid
