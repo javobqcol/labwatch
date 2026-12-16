@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-15
-- **Active milestone:** **v2.1 Feature-Complete** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups` via Contract v1), Contract v1 `client_deploy` hook (`extensions.d/labwatch.json` + `/opt/labwatch/client/deploy.sh`), hardened `labwatch-attention.service` systemd user unit (no 4s flicker), and per-host speaker mute override in host cards (`0eff389`). **15/15 unit/integration tests passing**, live on `v2-dc01`.
-- **Next agreed milestone:** Push `labwatch` `main` to GitHub (switch HTTPS remote to SSH), run clean-install audit/dry-run with `linux-ad-gpo`, publish `v2.1.0` release, then v2.2 (`BACKLOG.md`: Remote Control transparency notice + Instant Open URL / room message).
+- **Last updated:** 2026-12-16
+- **Active milestone:** **v2.1.0 Release-Ready & Clean-Install Verified** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups`), Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override, polished CLI `--help` + `man labwatch(8)`, `/etc/labwatch` `0770` clean-install fix verified live on fresh Debian 13 (`v3-dc01`), and refreshed v2.1.0 `README.md`/`README.es.md` with Multi-Room AD playbook. **15/15 unit/integration tests passing**.
+- **Next agreed milestone:** Add screenshots, tag & publish GitHub Release `v2.1.0` alongside `linux-ad-gpo` `v2.0.0`, then start v2.2 (`BACKLOG.md`: Remote Control transparency notice + Instant Open URL / room message).
 
 ---
 

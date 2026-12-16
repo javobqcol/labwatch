@@ -1,11 +1,12 @@
 # labwatch
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Release: v2.1.0](https://img.shields.io/badge/Release-v2.1.0-0066CC.svg)](#key-capabilities-v210)
 [![Extension: linux-ad-gpo Contract v1](https://img.shields.io/badge/linux--ad--gpo-Contract%20v1.0-2ea44f.svg)](https://github.com/javobqcol/linux-ad-gpo/blob/main/docs/CONTRACT-V1.md)
-[![Portal: Standalone HTTPS :8443](https://img.shields.io/badge/Teacher%20Portal-HTTPS%20%3A8443-0066CC.svg)](#quick-start-server-installation)
+[![Portal: Standalone HTTPS :8443](https://img.shields.io/badge/Teacher%20Portal-HTTPS%20%3A8443-0066CC.svg)](#quick-start-installation)
 [![Clients: Multi-Distro Plasma 6](https://img.shields.io/badge/Clients-Arch%20%7C%20Fedora%20%7C%20Debian%20%7C%20openSUSE-1793D1.svg)](#deploying-clients-multi-distro)
 
-> **Open-source multi-room classroom monitoring, exam control, and standalone HTTPS Teacher Portal — built as Extension #1 on top of [`linux-ad-gpo`](https://github.com/javobqcol/linux-ad-gpo).**
+> **Open-source multi-room classroom monitoring, exam/attention control, on-demand noVNC remote control, and standalone HTTPS Teacher Portal — built as Extension #1 on top of [`linux-ad-gpo`](https://github.com/javobqcol/linux-ad-gpo).**
 >
 > *Versión en español: [README.es.md](README.es.md)*
 
@@ -17,16 +18,16 @@
 flowchart LR
     subgraph CORE["linux-ad-gpo Core (Contract v1)"]
         AD["Samba 4 AD DC<br/>(LDAPS :636)"]
-        API["linux-ad-gpo-api (:8760)<br/>OUs · Computers · Inventory/MACs"]
+        API["linux-ad-gpo-api (:8760)<br/>OUs · Computers · Groups · Inventory/MACs"]
     end
 
-    subgraph LW["labwatch (Extension #1 — Unified HTTPS :8443)"]
-        SRV["labwatch-server<br/>Multi-Room State · tmpfs Screens · WoL · Poweroff"]
+    subgraph LW["labwatch v2.1 (Extension #1 — Unified HTTPS :8443)"]
+        SRV["labwatch-server<br/>Multi-Room State · tmpfs Screens · WebSocket noVNC Proxy · WoL"]
         PORTAL["Teacher Portal (/)<br/>Direct AD Auth (Zero Cockpit / Zero sudo)"]
     end
 
     subgraph CLIENT["KDE Plasma 6 Workstation (Arch · Fedora · Debian · openSUSE)"]
-        AG["labwatch-heartbeat + labwatch-agent<br/>Hooks into *.d/ layers (20-labwatch)"]
+        AG["labwatch-heartbeat + labwatch-agent + on-demand krfb<br/>Hooks into *.d/ layers (20-labwatch)"]
     end
 
     SRV -- "extension:read token" --> API
@@ -34,60 +35,88 @@ flowchart LR
     AG -- "HTTPS :8443 (/api/v1/*)" --> SRV
 ```
 
-## Key Capabilities
+---
 
-- **Multi-Room Isolation (`Rooms`):** Independent computer labs and exam rooms matched automatically by Active Directory OU (`match_type: "ou"`), hostname prefix (`match_type: "prefix"`), or fallback `all`, each with isolated mode, URL allowlist, speaker mute, and power controls.
+## Key Capabilities (`v2.1.0`)
+
+- **Multi-Room Isolation (`Rooms`):** Independent computer labs matched automatically by Active Directory OU (`match_type: "ou"`), hostname prefix (`match_type: "prefix"`), or fallback `all`, each with isolated mode, URL allowlist, speaker mute, and power controls.
 - **Standalone Bilingual HTTPS Teacher Portal (`:8443`, EN/ES):**
   - Direct Samba AD authentication (`LDAPS :636`) — zero Cockpit `:9090`, zero local Linux accounts, zero `sudo` for teachers.
-  - Role isolation: IT admins (`Domain Admins` / `labwatch-admins`) manage rooms across the whole organization; teachers see only their assigned rooms (`allowed_groups`).
-  - **2 / 3 / 4 / 5 column** grid switcher, **checkbox multi-select** batch actions, circular SVG icon controls, and **Wide HD Focus Zoom (1 FPS)** that boosts capture resolution & framerate only on the single zoomed screen.
+  - **Built-in AD Group Picker:** Configure `admin_groups`, `teacher_groups`, and per-room `allowed_groups` directly from the portal without editing config files.
+  - **2 / 3 / 4 / 5 column** grid switcher, checkbox multi-select batch actions, and **Wide HD Focus Zoom (1 FPS)** boosting capture resolution only on the single focused screen.
+- **On-Demand Interactive Remote Control (noVNC + Wayland `krfb`):**
+  - Embedded noVNC client served over the same HTTPS `:8443` port via a pure-Python RFC 6455 WebSocket-to-TCP proxy (zero extra open server ports).
+  - Launches `krfb` on the student's KDE Plasma 6 Wayland session strictly on demand (ephemeral one-time VNC password, automatic fractional `display_scale` compensation, idle auto-stop, and firewalld rich rule restricted to the LabWatch server IP).
 - **Real-Time Classroom Controls:**
   - Live Wayland/KDE desktop thumbnails stored in RAM (`tmpfs`, 64 MB, zero SSD wear) + SDDM login-screen online status.
-  - Three modes per room or per host: `normal`, `exam` (editable URL allowlist + USB & terminal block), and `attention` (fullscreen lock overlay with teacher message).
-  - Speaker mute (`wpctl`), Wake-on-LAN (using MACs from `linux-ad-gpo` inventory), and single/batch/room remote poweroff with AD password re-verification.
-- **Zero-Conflict Client Integration:** Plugs strictly into `linux-ad-gpo` client `*.d/` hooks (`xdg-layers.d/20-labwatch.conf`, Chrome/Chromium/Brave/Edge/Firefox `20-labwatch.json`, `guards/$USER/konsole.labwatch`, `20-labwatch-usb.rules`, `inventory.d/labwatch.json`) and preserves Plasma 6 clean logout (`PartOf` on `.timer` only).
+  - Three modes per room or per individual workstation: `normal`, `exam` (editable URL allowlist + USB & terminal block), and `attention` (fullscreen lock overlay with teacher message).
+  - **Room-wide & per-host speaker mute** (`wpctl`/`pactl`), Wake-on-LAN (using MACs from `linux-ad-gpo` inventory), and single/batch/room remote poweroff with AD password re-verification.
+- **Zero-Conflict Contract v1 Integration:**
+  - Registers `extensions.d/labwatch.json` with 3 school **GPO Wizard presets** and the **`client_deploy`** hook (one checkbox inside Cockpit *Client Deploy*).
+  - Plugs strictly into `linux-ad-gpo` client `*.d/` hooks (`20-labwatch.*`), preserves Plasma 6 clean logout (`PartOf` on `.timer` only), and includes full server & client uninstallers (`man labwatch(8)`).
+
+> **Desktop requirement:** `labwatch-agent` targets **KDE Plasma 6** workstations (Wayland `spectacle` + `krfb` + XDG Kiosk). Core `linux-ad-gpo` supports both KDE Plasma 6 and GNOME.
 
 ---
 
-## Quick Start: Server Installation
+## Quick Start: Installation
 
-Requires a running `linux-ad-gpo` server (Debian 13 + Samba 4 AD DC). Run on the Domain Controller:
+Requires a running `linux-ad-gpo` server (Debian 13 + Samba 4 AD DC). On the Domain Controller, run **1 command**:
 
 ```bash
-git clone https://github.com/javobqcol/labwatch.git
-cd labwatch
-sudo ./server/install.sh
+sudo linux-ad-gpo-ext install https://github.com/javobqcol/labwatch.git
 ```
+
+*(Or clone manually and run `sudo ./server/install.sh`.)*
 
 What `server/install.sh` automatically configures:
-1. Auto-reads `/etc/linux-ad-gpo/server.conf` and provisions a scoped `extension:read` token via `linux-ad-gpo-token`.
+1. Reads `/etc/linux-ad-gpo/server.conf` and creates a scoped `extension:read` token via `linux-ad-gpo-token`.
 2. Signs the HTTPS `:8443` certificate with the Domain CA (`/etc/linux-ad-gpo/pki/ca.pem`).
-3. Registers `/etc/linux-ad-gpo/extensions.d/labwatch.json` so LabWatch appears automatically inside Cockpit → **Linux GPO Policies → Registered Extensions**.
-4. Mounts 64 MB RAM `tmpfs` at `/run/labwatch/screens` and starts hardened `labwatch-server.service`.
+3. Installs `novnc`, mounts 64 MB RAM `tmpfs` at `/run/labwatch/screens`, starts hardened `labwatch-server.service`, installs `man labwatch(8)`, and registers `/etc/linux-ad-gpo/extensions.d/labwatch.json`.
 
-### New Domain vs. Existing AD Domain (Classroom Starter Preset)
+### Deploying Clients (Multi-Distro KDE Plasma 6)
 
-- **Existing domain with GPOs:** `apply-classroom-preset.sh` detects existing policy files and **skips automatically** — zero changes to your OUs, groups, or GPOs. Simply map your existing OUs/prefixes under **Manage Rooms** in `https://<DC-IP>:8443`.
-- **Clean domain (0 GPOs):** Prompts `[y/N]` to apply 3 ready-to-use classroom GPOs (`labwatch-classroom-workstations`, `labwatch-students-desktop`, `labwatch-teachers-desktop`) plus `Teachers`/`Students` groups so schools can start immediately without manual GPO authoring. Removable anytime via:
+- **Via Cockpit (recommended):** Open **Cockpit (`:9090`) → Client Deploy**, select workstations, check **Install LabWatch client**, and click **Run Deployment**.
+- **Via CLI:**
   ```bash
-  sudo /opt/labwatch/server/scripts/apply-classroom-preset.sh --clean
+  sudo /opt/labwatch/client/deploy.sh --host 10.0.10.50,10.0.10.51 --ssh-user linux-ad-gpo-deploy
   ```
+
+### Clean Uninstall (Zero Impact on `linux-ad-gpo` Core)
+
+```bash
+# Remove client agent & all 5 labwatch *.d/ hooks from workstations
+sudo /opt/labwatch/client/deploy.sh --host 10.0.10.50,10.0.10.51 --ssh-user linux-ad-gpo-deploy --uninstall
+
+# Remove server cleanly via Contract v1 (add --purge to wipe /etc/labwatch and /var/lib/labwatch)
+sudo linux-ad-gpo-ext uninstall labwatch --yes
+```
 
 ---
 
-## Deploying Clients (Multi-Distro)
+## Multi-Room Deployment Playbook (Best Practice for Schools)
 
-Tested live on **Arch Linux**, **Fedora KDE (SELinux Enforcing)**, **Debian 13 KDE**, and **openSUSE Tumbleweed** (must already have `linux-ad-gpo` client installed):
+Avoid creating OUs named after individual teachers (`OU=Teacher1`) — teachers rotate rooms and grades every year. Separate **physical structure (OUs)** from **permissions (AD Security Groups)**:
 
-```bash
-cp client/client.conf.example client/client.conf
-# Edit SERVER_IP and SERVER_URL (https://dc01.<domain>:8443)
+```text
+OU=Workstations                ← Shared machine GPOs (Flatpaks, browser, power)
+ ├── OU=Room-1                 ← Physical PCs in Room 1 (and Room 1 CUPS printer)
+ ├── OU=Room-2                 ← Physical PCs in Room 2
+ └── OU=Room-3                 ← Physical PCs in Room 3
 
-./client/deploy.sh --fetch-creds
-./client/deploy.sh --host WKST-01,WKST-02 --ssh-user sysadmin
+OU=Users
+ ├── OU=Teachers               ← Teachers (no student Kiosk restrictions)
+ └── OU=Students               ← Shared student GPOs (Kiosk, USB, browser)
 ```
 
-Open **`https://<DC-IP>:8443`** and sign in with any AD account in `Domain Admins` or `Teachers` (`TEACHER_GROUPS`).
+### Guaranteeing Each Teacher Sees Only Their Own Room(s)
+1. **Create AD security groups** per physical room (`teachers-room1`, `teachers-room2`, …) and add each teacher only to the room(s) they teach in — **do not** put regular teachers in `Domain Admins` (admins see all rooms).
+2. **In LabWatch (`https://<DC-IP>:8443`) → Manage Rooms (as Admin):**
+   - Create `Room 1` (`Match: AD OU` → `OU=Room-1,OU=Workstations`, `Allowed Groups`: `teachers-room1`).
+   - Repeat for `Room 2`, `Room 3`, etc. *(Members of any room's `allowed_groups` can sign in as teachers automatically.)*
+3. **Delete or restrict the default `All Workstations` room** (any room with empty `allowed_groups` is visible to all teachers).
+
+The server enforces isolation on every endpoint (`403 Forbidden` for thumbnails, Attention/Exam modes, poweroff, or noVNC outside a teacher's authorized rooms). If two teachers share Room 2 (morning/afternoon), add both to `teachers-room2`. Next school year, reassigning a teacher is a 5-second group change.
 
 ---
 
@@ -95,7 +124,13 @@ Open **`https://<DC-IP>:8443`** and sign in with any AD account in `Domain Admin
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Extension architecture & Contract v1 hooks
 - [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) — Milestone progress & verification commands
-- Run tests locally: `python3 -m unittest discover -s tests -v`
+- [docs/BACKLOG.md](docs/BACKLOG.md) — Planned `v2.2` features (remote control desktop notification, instant open URL / broadcast message, exam printing pause)
+- Manual page on server: `man labwatch(8)`
+
+```bash
+# Run unit & integration tests
+python3 -m unittest discover -s tests -v
+```
 
 ## License
 
