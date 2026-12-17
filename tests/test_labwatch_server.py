@@ -603,6 +603,18 @@ class TestLabwatchHTTPServer(unittest.TestCase):
         self.assertEqual(st2["session_state"], "sddm")
         self.assertFalse((screens_dir / "LAB-01.jpg").exists())
 
+    def test_nested_ou_room_specificity_beats_parent_ou(self) -> None:
+        from app.rooms import RoomManager
+
+        rm = RoomManager(self.base / "nested-rooms.json", self.base / "nested-state")
+        rm.upsert_room({"id": "default", "name": "All Workstations", "match_type": "ou", "match_value": "OU=Workstations", "allowed_groups": ["domain admins"]})
+        rm.upsert_room({"id": "sala-1", "name": "Sala 1", "match_type": "ou", "match_value": "OU=Sala 1,OU=Workstations", "allowed_groups": ["docente-sala1"]})
+        rm.upsert_room({"id": "sala-2", "name": "Sala 2", "match_type": "ou", "match_value": "OU=Sala 2,OU=Workstations", "allowed_groups": ["docente-sala2"]})
+
+        self.assertEqual(rm.resolve_host_room("V2-ARCH", "OU=Sala 1,OU=Workstations")["id"], "sala-1")
+        self.assertEqual(rm.resolve_host_room("V2-DEBIAN", "OU=Sala 2,OU=Workstations")["id"], "sala-2")
+        self.assertEqual(rm.resolve_host_room("V2-OTHER", "OU=Workstations")["id"], "default")
+
 
 if __name__ == "__main__":
     unittest.main()

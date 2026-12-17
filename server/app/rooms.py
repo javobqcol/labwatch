@@ -206,15 +206,24 @@ class RoomManager:
         h_up = str(host or "").strip().upper()
         ou_low = str(host_ou or "").strip().lower()
         with self._lock:
-            # 1. Match by OU (exact or child OU)
-            for r in self._rooms:
-                if r["match_type"] == "ou" and r["match_value"] and ou_low:
-                    mv = r["match_value"].strip().lower()
-                    if ou_low == mv or ou_low.endswith("," + mv) or ou_low.startswith(mv + ","):
-                        return dict(r)
-                    # Also allow short OU name match (e.g. "Lab1" matches "ou=lab1,ou=workstations")
-                    if not mv.startswith("ou=") and f"ou={mv}" in [p.strip() for p in ou_low.split(",")]:
-                        return dict(r)
+            # 1. Match by OU (most specific / deepest OU wins over parent OUs)
+            ou_matches: list[tuple[int, int, dict[str, Any]]] = []
+            if ou_low:
+                ou_parts = [p.strip() for p in ou_low.split(",") if p.strip()]
+                for r in self._rooms:
+                    if r["match_type"] == "ou" and r["match_value"]:
+                        mv = r["match_value"].strip().lower()
+                        if ou_low == mv:
+                            ou_matches.append((3, len(mv), r))
+                        elif ou_low.endswith("," + mv):
+                            ou_matches.append((2, len(mv), r))
+                        elif ou_low.startswith(mv + ","):
+                            ou_matches.append((2, len(mv), r))
+                        elif not mv.startswith("ou=") and f"ou={mv}" in ou_parts:
+                            ou_matches.append((1, len(mv), r))
+            if ou_matches:
+                ou_matches.sort(key=lambda x: (x[0], x[1]), reverse=True)
+                return dict(ou_matches[0][2])
             # 2. Match by hostname prefix (longest prefix wins)
             prefix_matches = [
                 r for r in self._rooms
