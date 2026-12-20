@@ -23,7 +23,12 @@
         </label>
         <label>
           <span data-i18n="fld_password">Password</span>
-          <input id="login_pass" type="password" autocomplete="current-password" required placeholder="••••••••">
+          <div class="pw-wrap">
+            <input id="login_pass" type="password" autocomplete="current-password" required placeholder="••••••••">
+            <button id="btn_login_pw_toggle" type="button" class="pw-toggle" aria-pressed="false" aria-label="Show password" title="Show password">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </label>
         <button type="submit" class="btn primary full" data-i18n="btn_signin">Sign In</button>
         <p id="login_err" class="err-text is-hidden"></p>

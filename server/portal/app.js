@@ -334,7 +334,20 @@
     $("chk_mute").checked = Boolean(room.mute_speakers);
     if ($("btn_mute_toggle")) $("btn_mute_toggle").classList.toggle("active-mute", Boolean(room.mute_speakers));
 
-    const hosts = room.hosts || [];
+    const rawHosts = room.hosts || [];
+    const orderKey = `labwatch:card_order:${room.id}`;
+    let savedOrder = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(orderKey) || "[]");
+      if (Array.isArray(parsed)) savedOrder = parsed;
+    } catch (_) {}
+    const orderMap = new Map(savedOrder.map((name, idx) => [name, idx]));
+    const hosts = rawHosts.slice().sort((a, b) => {
+      const ai = orderMap.has(a.host) ? orderMap.get(a.host) : Number.MAX_SAFE_INTEGER;
+      const bi = orderMap.has(b.host) ? orderMap.get(b.host) : Number.MAX_SAFE_INTEGER;
+      if (ai !== bi) return ai - bi;
+      return String(a.host).localeCompare(String(b.host));
+    });
     const onlineCount = hosts.filter((h) => h.online).length;
     $("room_stats").textContent = t("stats_tpl", { online: onlineCount, total: hosts.length, room: room.name });
     const mb = $("room_mode_badge");
@@ -448,7 +461,7 @@
 
       const chk = el("input", { type: "checkbox" });
       chk.checked = SELECTED_HOSTS.has(h.host);
-      const card = el("article", { class: `host-card${h.online ? "" : " offline"}${chk.checked ? " selected" : ""}` }, [
+      const card = el("article", { class: `host-card${h.online ? "" : " offline"}${chk.checked ? " selected" : ""}`, draggable: "true", "data-host": h.host }, [
         screenBox,
         el("div", { class: "host-body" }, [
           el("div", { class: "host-row" }, [
@@ -459,6 +472,39 @@
           acts,
         ]),
       ]);
+      card.addEventListener("dragstart", (ev) => {
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", h.host);
+        card.classList.add("dragging");
+      });
+      card.addEventListener("dragend", () => {
+        card.classList.remove("dragging");
+        grid.querySelectorAll(".host-card.drag-over").forEach((c) => c.classList.remove("drag-over"));
+      });
+      card.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+        card.classList.add("drag-over");
+      });
+      card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
+      card.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        card.classList.remove("drag-over");
+        const srcHost = ev.dataTransfer.getData("text/plain");
+        if (!srcHost || srcHost === h.host) return;
+        const currentOrder = Array.from(grid.querySelectorAll(".host-card[data-host]")).map((c) => c.dataset.host);
+        const fromIdx = currentOrder.indexOf(srcHost);
+        const toIdx = currentOrder.indexOf(h.host);
+        if (fromIdx < 0 || toIdx < 0) return;
+        currentOrder.splice(fromIdx, 1);
+        currentOrder.splice(toIdx, 0, srcHost);
+        try { localStorage.setItem(orderKey, JSON.stringify(currentOrder)); } catch (_) {}
+        const srcEl = grid.querySelector(`.host-card[data-host="${CSS.escape(srcHost)}"]`);
+        if (srcEl) {
+          if (fromIdx < toIdx) card.after(srcEl);
+          else card.before(srcEl);
+        }
+      });
       chk.addEventListener("change", () => {
         if (chk.checked) SELECTED_HOSTS.add(h.host);
         else SELECTED_HOSTS.delete(h.host);
@@ -815,6 +861,23 @@
       const h = await fetch("/api/v1/health").then((r) => r.json());
       if (h.org_name) $("login_org").textContent = `${h.org_name} · LabWatch`;
     } catch (_) {}
+
+    const EYE_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    const pwBtn = $("btn_login_pw_toggle");
+    if (pwBtn) {
+      pwBtn.addEventListener("click", () => {
+        const inp = $("login_pass");
+        const show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        pwBtn.setAttribute("aria-pressed", show ? "true" : "false");
+        const lbl = show ? (LANG === "es" ? "Ocultar contraseña" : "Hide password") : (LANG === "es" ? "Mostrar contraseña" : "Show password");
+        pwBtn.setAttribute("aria-label", lbl);
+        pwBtn.title = lbl;
+        pwBtn.innerHTML = show ? EYE_OFF : EYE_OPEN;
+        inp.focus();
+      });
+    }
 
     $("login_form").addEventListener("submit", async (ev) => {
       ev.preventDefault();

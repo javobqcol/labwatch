@@ -73,6 +73,18 @@ input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--primary-h);
 }
+.pw-wrap { position: relative; display: flex; align-items: center; }
+.pw-wrap input { width: 100%; padding-right: 38px; }
+.pw-toggle {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  padding: 4px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 6px;
+}
+.pw-toggle:hover { color: var(--fg); }
+.host-card[draggable="true"] { cursor: grab; }
+.host-card.dragging { opacity: .45; cursor: grabbing; }
+.host-card.drag-over { outline: 2px dashed var(--primary-h); outline-offset: 2px; }
 
 /* Buttons */
 .btn {

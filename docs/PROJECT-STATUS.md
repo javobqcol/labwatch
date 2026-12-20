@@ -2,8 +2,8 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-16
-- **Active milestone:** **v2.1.0 Release-Ready & Clean-Install Verified** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups`), Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override, polished CLI `--help` + `man labwatch(8)`, `/etc/labwatch` `0770` clean-install fix verified live on fresh Debian 13 (`v3-dc01`), and refreshed v2.1.0 `README.md`/`README.es.md` with Multi-Room AD playbook. **15/15 unit/integration tests passing**.
+- **Last updated:** 2026-12-20
+- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle and per-room drag-and-drop card ordering (`localStorage`). **17/17 unit/integration tests passing**.
 - **Next agreed milestone:** Add screenshots, tag & publish GitHub Release `v2.1.0` alongside `linux-ad-gpo` `v2.0.0`, then start v2.2 (`BACKLOG.md`: Remote Control transparency notice + Instant Open URL / room message).
 
 ---
