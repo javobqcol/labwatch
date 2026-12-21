@@ -897,6 +897,79 @@
       }
     });
 
+    const applySavedBg = () => {
+      try {
+        const bg = localStorage.getItem("labwatch:portal_bg") || "";
+        if (bg) {
+          document.body.style.backgroundImage = bg;
+          document.body.classList.add("has-custom-bg");
+        } else {
+          document.body.style.backgroundImage = "";
+          document.body.classList.remove("has-custom-bg");
+        }
+      } catch (_) {}
+    };
+    applySavedBg();
+
+    const bgBtn = $("btn_bg_picker");
+    if (bgBtn) {
+      bgBtn.addEventListener("click", () => {
+        const body = el("div", { class: "stack" });
+        const presets = [
+          { label: LANG === "es" ? "Predeterminado" : "Default", val: "", swatch: "var(--bg)" },
+          { label: "Ocean", val: "linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #0c4a6e 100%)", swatch: "linear-gradient(135deg, #0f172a, #0c4a6e)" },
+          { label: "Forest", val: "linear-gradient(135deg, #0f172a 0%, #14532d 60%, #1e293b 100%)", swatch: "linear-gradient(135deg, #0f172a, #14532d)" },
+          { label: "Dusk", val: "linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4c1d95 100%)", swatch: "linear-gradient(135deg, #1e1b4b, #4c1d95)" },
+          { label: "Graphite", val: "linear-gradient(135deg, #09090b 0%, #27272a 100%)", swatch: "linear-gradient(135deg, #09090b, #27272a)" },
+        ];
+        const gridP = el("div", { class: "bg-preset-grid" });
+        presets.forEach((p) => {
+          const sw = el("button", { type: "button", class: "bg-swatch", text: p.label });
+          sw.style.background = p.swatch;
+          sw.addEventListener("click", () => {
+            try {
+              if (p.val) localStorage.setItem("labwatch:portal_bg", p.val);
+              else localStorage.removeItem("labwatch:portal_bg");
+            } catch (_) {}
+            applySavedBg();
+          });
+          gridP.appendChild(sw);
+        });
+        const fileIn = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+        const errP = el("p", { class: "err-text is-hidden" });
+        fileIn.addEventListener("change", () => {
+          errP.classList.add("is-hidden");
+          const f = fileIn.files && fileIn.files[0];
+          if (!f) return;
+          if (f.size > 2 * 1024 * 1024) {
+            errP.textContent = LANG === "es" ? "La imagen debe pesar ≤ 2 MB." : "Image must be ≤ 2 MB.";
+            errP.classList.remove("is-hidden");
+            return;
+          }
+          const rd = new FileReader();
+          rd.onload = () => {
+            try {
+              const cssVal = `linear-gradient(rgba(15,23,42,0.55), rgba(15,23,42,0.55)), url("${String(rd.result)}")`;
+              localStorage.setItem("labwatch:portal_bg", cssVal);
+              applySavedBg();
+            } catch (_) {
+              errP.textContent = LANG === "es" ? "No se pudo guardar la imagen en el navegador." : "Could not save image in browser storage.";
+              errP.classList.remove("is-hidden");
+            }
+          };
+          rd.readAsDataURL(f);
+        });
+        body.append(
+          gridP,
+          el("label", {}, [LANG === "es" ? "Imagen personalizada (≤ 2 MB)" : "Custom image (≤ 2 MB)", fileIn]),
+          errP,
+        );
+        openModal(LANG === "es" ? "Fondo del Portal" : "Portal Background", body, [
+          { label: LANG === "es" ? "Cerrar" : "Close", cls: "primary", onClick: closeModal },
+        ]);
+      });
+    }
+
     $("btn_logout").addEventListener("click", async () => {
       await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
       showLogin();

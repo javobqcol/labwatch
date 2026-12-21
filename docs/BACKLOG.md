@@ -20,5 +20,5 @@
 - **Teacher Screen Broadcast ("Demo Mode"):** Stream teacher screen to classroom workstations (requires careful bandwidth/compression throttling for weak Wi-Fi networks).
 - **Offline-First Compressed Student Folder Sync:** Moved to `linux-ad-gpo` Core P2 backlog (belongs in fleet/profile layer rather than classroom monitoring; can also be deployed standalone via Logon Scripts for weak-Wi-Fi schools).
 - ~~**Teacher Portal Login Password Eye Toggle:**~~ **Done (`dev`, 2026-12-20)** — Accessible show/hide password toggle (`#btn_login_pw_toggle`) on the Teacher Portal login form.
-- **Teacher Portal Custom Background:** Allow teachers/admins to set a custom portal background image/theme inside `labwatch` settings (self-contained in `labwatch`, not a `linux-ad-gpo` core GPO).
+- ~~**Teacher Portal Custom Background:**~~ **Done (`dev`, 2026-12-21)** — Client-side background picker (`#btn_bg_picker`) with 5 presets + custom local image upload (≤2 MB) persisted in `localStorage["labwatch:portal_bg"]` (zero server bloat).
 - ~~**Per-Room Drag-and-Drop Card Ordering:**~~ **Done (`dev`, 2026-12-20)** — Drag & drop student cards in `#hosts_grid` with per-room order persisted in `localStorage` (`labwatch:card_order:<room.id>`).
