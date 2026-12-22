@@ -12,6 +12,16 @@
   --warn: #f59e0b;
   --danger: #ef4444;
 }
+body.theme-light {
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --surface2: #f8fafc;
+  --border: #cbd5e1;
+  --fg: #0f172a;
+  --muted: #475569;
+  --primary: #2563eb;
+  --primary-h: #1d4ed8;
+}
 
 * { box-sizing: border-box; }
 body {
@@ -35,6 +45,22 @@ body {
   padding: 20px;
   background: radial-gradient(circle at 20% 15%, #1e293b 0%, #0b1120 65%);
 }
+body.theme-light .login-wrap {
+  background: radial-gradient(circle at 20% 15%, #e2e8f0 0%, #f1f5f9 70%);
+}
+body.has-custom-bg .login-wrap {
+  background: transparent;
+}
+.login-wrap.layout-split {
+  justify-content: flex-start;
+  padding-left: clamp(24px, 8vw, 96px);
+}
+@media (max-width: 640px) {
+  .login-wrap.layout-split {
+    justify-content: center;
+    padding-left: 20px;
+  }
+}
 .login-card {
   width: 100%;
   max-width: 390px;
@@ -44,9 +70,22 @@ body {
   padding: 28px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
 }
+body.theme-light .login-card {
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.14);
+}
 .login-head { text-align: center; margin-bottom: 20px; }
 .login-head h1 { margin: 10px 0 4px; font-size: 22px; }
-.login-foot { margin-top: 16px; display: flex; justify-content: flex-end; }
+.login-foot { margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.appearance-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.appearance-row .btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+body.theme-light .controls-bar { background: rgba(255, 255, 255, 0.85); }
+body.theme-light .sub-panel { background: #e2e8f0; }
+body.theme-light .err-text { color: #b91c1c; }
+body.theme-light .btn:hover { background: #e2e8f0; }
+body.theme-light .icon-btn:hover { background: #e2e8f0; }
+body.theme-light .mode-btn.active-normal { color: #166534; }
+body.theme-light .mode-btn.active-exam { color: #92400e; }
+body.theme-light .mode-btn.active-attention { color: #991b1b; }
 
 .brand-badge {
   width: 48px; height: 48px; border-radius: 12px;

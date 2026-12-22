@@ -901,7 +901,7 @@
       }
     });
 
-    const applySavedBg = () => {
+    const applySavedAppearance = () => {
       try {
         const bg = localStorage.getItem("labwatch:portal_bg") || "";
         if (bg) {
@@ -911,68 +911,116 @@
           document.body.style.backgroundImage = "";
           document.body.classList.remove("has-custom-bg");
         }
+        const theme = localStorage.getItem("labwatch:theme") || "dark";
+        document.body.classList.toggle("theme-light", theme === "light");
+        const layout = localStorage.getItem("labwatch:login_layout") || "center";
+        const loginWrap = $("login_view");
+        if (loginWrap) loginWrap.classList.toggle("layout-split", layout === "split");
       } catch (_) {}
     };
-    applySavedBg();
+    applySavedAppearance();
+
+    const openAppearanceModal = () => {
+      const body = el("div", { class: "stack" });
+
+      const curTheme = (() => {
+        try { return localStorage.getItem("labwatch:theme") || "dark"; } catch (_) { return "dark"; }
+      })();
+      const btnDark = el("button", { type: "button", class: `btn sm${curTheme !== "light" ? " active" : ""}`, text: isEs() ? "Oscuro" : "Dark" });
+      const btnLight = el("button", { type: "button", class: `btn sm${curTheme === "light" ? " active" : ""}`, text: isEs() ? "Claro" : "Light" });
+      const setTheme = (val) => {
+        try { localStorage.setItem("labwatch:theme", val); } catch (_) {}
+        btnDark.classList.toggle("active", val !== "light");
+        btnLight.classList.toggle("active", val === "light");
+        applySavedAppearance();
+      };
+      btnDark.addEventListener("click", () => setTheme("dark"));
+      btnLight.addEventListener("click", () => setTheme("light"));
+
+      const curLayout = (() => {
+        try { return localStorage.getItem("labwatch:login_layout") || "center"; } catch (_) { return "center"; }
+      })();
+      const btnCenter = el("button", { type: "button", class: `btn sm${curLayout !== "split" ? " active" : ""}`, text: isEs() ? "Centro" : "Center" });
+      const btnSplit = el("button", { type: "button", class: `btn sm${curLayout === "split" ? " active" : ""}`, text: isEs() ? "Izquierda (Split)" : "Left (Split)" });
+      const setLayout = (val) => {
+        try { localStorage.setItem("labwatch:login_layout", val); } catch (_) {}
+        btnCenter.classList.toggle("active", val !== "split");
+        btnSplit.classList.toggle("active", val === "split");
+        applySavedAppearance();
+      };
+      btnCenter.addEventListener("click", () => setLayout("center"));
+      btnSplit.addEventListener("click", () => setLayout("split"));
+
+      const presets = [
+        { label: isEs() ? "Predeterminado" : "Default", val: "", swatch: "var(--surface2)" },
+        { label: "Ocean", val: "linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #0c4a6e 100%)", swatch: "linear-gradient(135deg, #0f172a, #0c4a6e)" },
+        { label: "Forest", val: "linear-gradient(135deg, #0f172a 0%, #14532d 60%, #1e293b 100%)", swatch: "linear-gradient(135deg, #0f172a, #14532d)" },
+        { label: "Dusk", val: "linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4c1d95 100%)", swatch: "linear-gradient(135deg, #1e1b4b, #4c1d95)" },
+        { label: "Graphite", val: "linear-gradient(135deg, #09090b 0%, #27272a 100%)", swatch: "linear-gradient(135deg, #09090b, #27272a)" },
+      ];
+      const gridP = el("div", { class: "bg-preset-grid" });
+      presets.forEach((p) => {
+        const sw = el("button", { type: "button", class: "bg-swatch", text: p.label });
+        sw.style.background = p.swatch;
+        if (!p.val) sw.style.color = "var(--fg)";
+        sw.addEventListener("click", () => {
+          try {
+            if (p.val) localStorage.setItem("labwatch:portal_bg", p.val);
+            else localStorage.removeItem("labwatch:portal_bg");
+          } catch (_) {}
+          applySavedAppearance();
+        });
+        gridP.appendChild(sw);
+      });
+      const fileIn = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+      const errP = el("p", { class: "err-text is-hidden" });
+      fileIn.addEventListener("change", () => {
+        errP.classList.add("is-hidden");
+        const f = fileIn.files && fileIn.files[0];
+        if (!f) return;
+        if (f.size > 2 * 1024 * 1024) {
+          errP.textContent = isEs() ? "La imagen debe pesar ≤ 2 MB." : "Image must be ≤ 2 MB.";
+          errP.classList.remove("is-hidden");
+          return;
+        }
+        const rd = new FileReader();
+        rd.onload = () => {
+          try {
+            const cssVal = `linear-gradient(rgba(15,23,42,0.55), rgba(15,23,42,0.55)), url("${String(rd.result)}")`;
+            localStorage.setItem("labwatch:portal_bg", cssVal);
+            applySavedAppearance();
+          } catch (_) {
+            errP.textContent = isEs() ? "No se pudo guardar la imagen en el navegador." : "Could not save image in browser storage.";
+            errP.classList.remove("is-hidden");
+          }
+        };
+        rd.readAsDataURL(f);
+      });
+      body.append(
+        el("div", { class: "stack" }, [
+          el("span", { class: "muted", text: isEs() ? "Tema" : "Theme" }),
+          el("div", { class: "appearance-row" }, [btnDark, btnLight]),
+        ]),
+        el("div", { class: "stack" }, [
+          el("span", { class: "muted", text: isEs() ? "Posición del login" : "Login Layout" }),
+          el("div", { class: "appearance-row" }, [btnCenter, btnSplit]),
+        ]),
+        el("div", { class: "stack" }, [
+          el("span", { class: "muted", text: isEs() ? "Fondo" : "Background" }),
+          gridP,
+        ]),
+        el("label", {}, [isEs() ? "Imagen personalizada (≤ 2 MB)" : "Custom image (≤ 2 MB)", fileIn]),
+        errP,
+      );
+      openModal(isEs() ? "Apariencia de LabWatch" : "LabWatch Appearance", [body], [
+        { label: isEs() ? "Cerrar" : "Close", cls: "primary", onClick: closeModal },
+      ]);
+    };
 
     const bgBtn = $("btn_bg_picker");
-    if (bgBtn) {
-      bgBtn.addEventListener("click", () => {
-        const body = el("div", { class: "stack" });
-        const presets = [
-          { label: isEs() ? "Predeterminado" : "Default", val: "", swatch: "var(--bg)" },
-          { label: "Ocean", val: "linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #0c4a6e 100%)", swatch: "linear-gradient(135deg, #0f172a, #0c4a6e)" },
-          { label: "Forest", val: "linear-gradient(135deg, #0f172a 0%, #14532d 60%, #1e293b 100%)", swatch: "linear-gradient(135deg, #0f172a, #14532d)" },
-          { label: "Dusk", val: "linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4c1d95 100%)", swatch: "linear-gradient(135deg, #1e1b4b, #4c1d95)" },
-          { label: "Graphite", val: "linear-gradient(135deg, #09090b 0%, #27272a 100%)", swatch: "linear-gradient(135deg, #09090b, #27272a)" },
-        ];
-        const gridP = el("div", { class: "bg-preset-grid" });
-        presets.forEach((p) => {
-          const sw = el("button", { type: "button", class: "bg-swatch", text: p.label });
-          sw.style.background = p.swatch;
-          sw.addEventListener("click", () => {
-            try {
-              if (p.val) localStorage.setItem("labwatch:portal_bg", p.val);
-              else localStorage.removeItem("labwatch:portal_bg");
-            } catch (_) {}
-            applySavedBg();
-          });
-          gridP.appendChild(sw);
-        });
-        const fileIn = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
-        const errP = el("p", { class: "err-text is-hidden" });
-        fileIn.addEventListener("change", () => {
-          errP.classList.add("is-hidden");
-          const f = fileIn.files && fileIn.files[0];
-          if (!f) return;
-          if (f.size > 2 * 1024 * 1024) {
-            errP.textContent = isEs() ? "La imagen debe pesar ≤ 2 MB." : "Image must be ≤ 2 MB.";
-            errP.classList.remove("is-hidden");
-            return;
-          }
-          const rd = new FileReader();
-          rd.onload = () => {
-            try {
-              const cssVal = `linear-gradient(rgba(15,23,42,0.55), rgba(15,23,42,0.55)), url("${String(rd.result)}")`;
-              localStorage.setItem("labwatch:portal_bg", cssVal);
-              applySavedBg();
-            } catch (_) {
-              errP.textContent = isEs() ? "No se pudo guardar la imagen en el navegador." : "Could not save image in browser storage.";
-              errP.classList.remove("is-hidden");
-            }
-          };
-          rd.readAsDataURL(f);
-        });
-        body.append(
-          gridP,
-          el("label", {}, [isEs() ? "Imagen personalizada (≤ 2 MB)" : "Custom image (≤ 2 MB)", fileIn]),
-          errP,
-        );
-        openModal(isEs() ? "Fondo del Portal" : "Portal Background", [body], [
-          { label: isEs() ? "Cerrar" : "Close", cls: "primary", onClick: closeModal },
-        ]);
-      });
-    }
+    if (bgBtn) bgBtn.addEventListener("click", openAppearanceModal);
+    const loginApBtn = $("btn_login_appearance");
+    if (loginApBtn) loginApBtn.addEventListener("click", openAppearanceModal);
 
     $("btn_logout").addEventListener("click", async () => {
       await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
