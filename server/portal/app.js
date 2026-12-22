@@ -29,6 +29,10 @@
     return SUPPORTED_LANGS.includes(raw) ? raw : "en";
   }
 
+  function isEs() {
+    return (LANG_PREF === "auto" ? detectLang() : LANG_PREF) === "es";
+  }
+
   async function loadLang(pref) {
     LANG_PREF = (pref === "auto" || SUPPORTED_LANGS.includes(pref)) ? pref : "auto";
     localStorage.setItem("labwatch_lang", LANG_PREF);
@@ -871,7 +875,7 @@
         const show = inp.type === "password";
         inp.type = show ? "text" : "password";
         pwBtn.setAttribute("aria-pressed", show ? "true" : "false");
-        const lbl = show ? (LANG === "es" ? "Ocultar contraseña" : "Hide password") : (LANG === "es" ? "Mostrar contraseña" : "Show password");
+        const lbl = show ? (isEs() ? "Ocultar contraseña" : "Hide password") : (isEs() ? "Mostrar contraseña" : "Show password");
         pwBtn.setAttribute("aria-label", lbl);
         pwBtn.title = lbl;
         pwBtn.innerHTML = show ? EYE_OFF : EYE_OPEN;
@@ -916,7 +920,7 @@
       bgBtn.addEventListener("click", () => {
         const body = el("div", { class: "stack" });
         const presets = [
-          { label: LANG === "es" ? "Predeterminado" : "Default", val: "", swatch: "var(--bg)" },
+          { label: isEs() ? "Predeterminado" : "Default", val: "", swatch: "var(--bg)" },
           { label: "Ocean", val: "linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #0c4a6e 100%)", swatch: "linear-gradient(135deg, #0f172a, #0c4a6e)" },
           { label: "Forest", val: "linear-gradient(135deg, #0f172a 0%, #14532d 60%, #1e293b 100%)", swatch: "linear-gradient(135deg, #0f172a, #14532d)" },
           { label: "Dusk", val: "linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4c1d95 100%)", swatch: "linear-gradient(135deg, #1e1b4b, #4c1d95)" },
@@ -942,7 +946,7 @@
           const f = fileIn.files && fileIn.files[0];
           if (!f) return;
           if (f.size > 2 * 1024 * 1024) {
-            errP.textContent = LANG === "es" ? "La imagen debe pesar ≤ 2 MB." : "Image must be ≤ 2 MB.";
+            errP.textContent = isEs() ? "La imagen debe pesar ≤ 2 MB." : "Image must be ≤ 2 MB.";
             errP.classList.remove("is-hidden");
             return;
           }
@@ -953,7 +957,7 @@
               localStorage.setItem("labwatch:portal_bg", cssVal);
               applySavedBg();
             } catch (_) {
-              errP.textContent = LANG === "es" ? "No se pudo guardar la imagen en el navegador." : "Could not save image in browser storage.";
+              errP.textContent = isEs() ? "No se pudo guardar la imagen en el navegador." : "Could not save image in browser storage.";
               errP.classList.remove("is-hidden");
             }
           };
@@ -961,11 +965,11 @@
         });
         body.append(
           gridP,
-          el("label", {}, [LANG === "es" ? "Imagen personalizada (≤ 2 MB)" : "Custom image (≤ 2 MB)", fileIn]),
+          el("label", {}, [isEs() ? "Imagen personalizada (≤ 2 MB)" : "Custom image (≤ 2 MB)", fileIn]),
           errP,
         );
-        openModal(LANG === "es" ? "Fondo del Portal" : "Portal Background", [body], [
-          { label: LANG === "es" ? "Cerrar" : "Close", cls: "primary", onClick: closeModal },
+        openModal(isEs() ? "Fondo del Portal" : "Portal Background", [body], [
+          { label: isEs() ? "Cerrar" : "Close", cls: "primary", onClick: closeModal },
         ]);
       });
     }
