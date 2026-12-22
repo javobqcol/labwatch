@@ -10,10 +10,12 @@
 
 ## P1 — Next Release (v2.2)
 
+- **Exam Mode — Close/Restart Open Browsers on `→ exam`:** In `client/agent/hooks.py`, trigger a one-time warning (`notify-send`) + graceful `SIGTERM` on running browsers (`firefox`, `firefox-esr`, `librewolf`, `chrome`, `chromium`, `brave`, `msedge`) strictly when transitioning into `exam` mode (never loop every 4 s, never kill on `exam → normal`). Fixes Firefox ignoring `policies.json` updates while open and closes pre-opened tabs in Chromium-based browsers.
 - **Remote Control Transparency Notification:** Desktop notification (`notify-send`) on the student workstation whenever a teacher opens or closes an interactive noVNC remote assistance session (`"Remote assistance started by <teacher>"`).
 - **Instant Open URL / Broadcast Message to Room:** One-click teacher action to open a URL (`xdg-open`) or show a non-blocking toast notification across all active workstations in a room (or selected hosts).
 - **Classroom Printing Control:**
   - Live teacher toggle to pause/resume printing in a room during exams (integrating with `linux-ad-gpo` CUPS hooks).
+- **Exam Mode — Optional Network Outbound Allowlist (`nftables` / Proxy):** For intranet-only exams (e.g. Moodle at a fixed LAN IP), evaluate an optional kernel-level outbound `80/443` allowlist (`nftables`) permitting only AD/DC + allowlisted LAN IPs (never IP-based domain blocklists due to rotating CDNs). For external CDN domains, recommend DNS filtering or HTTP proxy (`Squid`/`AdGuard`).
 
 ## P2 — Future Evaluation (v2.3+)
 
