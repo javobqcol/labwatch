@@ -964,7 +964,7 @@
           el("label", {}, [LANG === "es" ? "Imagen personalizada (≤ 2 MB)" : "Custom image (≤ 2 MB)", fileIn]),
           errP,
         );
-        openModal(LANG === "es" ? "Fondo del Portal" : "Portal Background", body, [
+        openModal(LANG === "es" ? "Fondo del Portal" : "Portal Background", [body], [
           { label: LANG === "es" ? "Cerrar" : "Close", cls: "primary", onClick: closeModal },
         ]);
       });
