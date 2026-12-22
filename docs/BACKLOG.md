@@ -22,3 +22,4 @@
 - ~~**Teacher Portal Login Password Eye Toggle:**~~ **Done (`dev`, 2026-12-20)** — Accessible show/hide password toggle (`#btn_login_pw_toggle`) on the Teacher Portal login form.
 - ~~**Teacher Portal Custom Background:**~~ **Done (`dev`, 2026-12-21)** — Client-side background picker (`#btn_bg_picker`) with 5 presets + custom local image upload (≤2 MB) persisted in `localStorage["labwatch:portal_bg"]` (zero server bloat).
 - ~~**Per-Room Drag-and-Drop Card Ordering:**~~ **Done (`dev`, 2026-12-20)** — Drag & drop student cards in `#hosts_grid` with per-room order persisted in `localStorage` (`labwatch:card_order:<room.id>`).
+- **Login Screen Appearance & Layout Presets:** Extend `labwatch` login screen (`:8443`) with SDDM-style options: wallpaper/background picker (accessible from `.login-foot` or server-wide default in `server.conf`), layout preset (`center` vs `split`/left), and Light/Dark theme toggle.
