@@ -80,5 +80,10 @@
   "picker_no_groups": "No matching AD groups found",
   "picker_press_enter_custom": "Press Enter to add \"{val}\"",
   "msg_access_saved": "Portal access groups updated.",
-  "err_admin_groups_required": "At least one Portal Admin AD group is required."
+  "err_admin_groups_required": "At least one Portal Admin AD group is required.",
+  "btn_demo_start": "Broadcast Screen (Demo)",
+  "btn_demo_stop": "Stop Broadcast",
+  "msg_demo_started": "Broadcasting your screen to this room.",
+  "msg_demo_stopped": "Screen broadcast stopped.",
+  "err_demo_not_installed": "MediaMTX is not installed on this server (run install-mediamtx.sh)."
 }

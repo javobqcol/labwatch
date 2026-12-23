@@ -862,9 +862,11 @@
     $("modal_close").addEventListener("click", closeModal);
 
     // Populate org name on login screen
+    let DEMO_AVAILABLE = false;
     try {
       const h = await fetch("/api/v1/health").then((r) => r.json());
       if (h.org_name) $("login_org").textContent = `${h.org_name} · LabWatch`;
+      DEMO_AVAILABLE = !!h.demo_available;
     } catch (_) {}
 
     const EYE_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -1043,6 +1045,107 @@
     $("btn_manage_rooms").addEventListener("click", openManageRoomsModal);
     $("btn_access_groups").addEventListener("click", openAccessGroupsModal);
     $("btn_mode_normal").addEventListener("click", () => setMode("normal"));
+
+    // Classroom Demo Mode (1-to-N screen broadcast via MediaMTX WHIP)
+    let DEMO_PC = null;
+    let DEMO_STREAM = null;
+    let DEMO_ROOM_ID = "";
+    const demoBtn = $("btn_demo_toggle");
+    function setDemoUi(active) {
+      if (!demoBtn) return;
+      demoBtn.classList.toggle("danger", active);
+      demoBtn.classList.toggle("accent", !active);
+      const lbl = active ? t("btn_demo_stop") : t("btn_demo_start");
+      demoBtn.title = lbl;
+      demoBtn.setAttribute("aria-label", lbl);
+    }
+    async function stopDemoBroadcast(notify = true) {
+      const rid = DEMO_ROOM_ID;
+      DEMO_ROOM_ID = "";
+      if (DEMO_PC) {
+        try { DEMO_PC.close(); } catch (_) {}
+        DEMO_PC = null;
+      }
+      if (DEMO_STREAM) {
+        DEMO_STREAM.getTracks().forEach((tr) => tr.stop());
+        DEMO_STREAM = null;
+      }
+      setDemoUi(false);
+      if (rid) {
+        try {
+          await api(`/api/v1/rooms/${encodeURIComponent(rid)}/demo/stop`, { method: "POST", body: "{}" });
+        } catch (_) {}
+      }
+      if (notify) showToast(t("msg_demo_stopped"));
+    }
+    if (demoBtn) {
+      demoBtn.disabled = !DEMO_AVAILABLE;
+      if (!DEMO_AVAILABLE) {
+        demoBtn.title = t("err_demo_not_installed");
+        demoBtn.style.opacity = "0.45";
+      }
+      demoBtn.addEventListener("click", async () => {
+        if (DEMO_PC || DEMO_STREAM) {
+          await stopDemoBroadcast(true);
+          return;
+        }
+        if (!CURRENT_ROOM_ID) return;
+        let media = null;
+        try {
+          media = await navigator.mediaDevices.getDisplayMedia({
+            video: { frameRate: { ideal: 15, max: 30 } },
+            audio: false,
+          });
+        } catch (_) {
+          return;
+        }
+        try {
+          const started = await api(`/api/v1/rooms/${encodeURIComponent(CURRENT_ROOM_ID)}/demo/start`, {
+            method: "POST",
+            body: "{}",
+          });
+          DEMO_ROOM_ID = CURRENT_ROOM_ID;
+          DEMO_STREAM = media;
+          const pc = new RTCPeerConnection({ iceServers: [] });
+          DEMO_PC = pc;
+          media.getTracks().forEach((tr) => {
+            pc.addTrack(tr, media);
+            tr.onended = () => { stopDemoBroadcast(true); };
+          });
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await new Promise((resolve) => {
+            if (pc.iceGatheringState === "complete") return resolve();
+            const onState = () => {
+              if (pc.iceGatheringState === "complete") {
+                pc.removeEventListener("icegatheringstatechange", onState);
+                resolve();
+              }
+            };
+            pc.addEventListener("icegatheringstatechange", onState);
+            setTimeout(resolve, 2500);
+          });
+          const res = await fetch(started.whip_path, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/sdp",
+              "X-Demo-Token": started.publish_token,
+            },
+            body: pc.localDescription ? pc.localDescription.sdp : offer.sdp,
+          });
+          if (!res.ok) throw new Error(`WHIP HTTP ${res.status}`);
+          const answerSdp = await res.text();
+          await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+          setDemoUi(true);
+          showToast(t("msg_demo_started"));
+        } catch (err) {
+          media.getTracks().forEach((tr) => tr.stop());
+          await stopDemoBroadcast(false);
+          const key = `err_${err.message}`;
+          showToast(I18N[key] ? t(key) : err.message, true);
+        }
+      });
+    }
     $("btn_mode_exam").addEventListener("click", () => {
       $("exam_panel").classList.remove("is-hidden");
       $("attention_panel").classList.add("is-hidden");

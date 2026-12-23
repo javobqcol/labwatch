@@ -19,6 +19,7 @@ from typing import Any
 
 from .capture import capture_screen_jpeg
 from .config import ClientConfig
+from .demo_view import sync_demo_view
 from .remote_vnc import sync_remote_vnc, write_display_meta
 
 
@@ -150,6 +151,7 @@ def run_session_tick(config: ClientConfig) -> int:
     if rt.is_dir():
         write_display_meta(rt)
         sync_remote_vnc(rt)
+        sync_demo_view(rt, config.server_url)
 
     # Normal mode: 1 compact capture per timer tick (~4-5s).
     # Focus Turbo-FPS mode (teacher zoomed this host): capture 4 frames @ 1 FPS in HD!

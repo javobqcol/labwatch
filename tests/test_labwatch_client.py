@@ -268,6 +268,48 @@ class TestLabwatchClientHooks(unittest.TestCase):
             self.assertEqual(close_user_browsers_for_exam(user, delay_sec=0.0), [])
         self.assertFalse(any("notify-send" in c[0] or "pkill" in c[0] for c in no_calls))
 
+    def test_demo_view_kiosk_launcher_lifecycle(self) -> None:
+        """Demo Mode viewer launches Chromium/Firefox kiosk in its own systemd --user unit and stops cleanly."""
+        from agent.demo_view import DEMO_DIRECTIVE_FILE, DEMO_UNIT, build_demo_viewer_url, pick_kiosk_browser_cmd, sync_demo_view
+
+        url = build_demo_viewer_url("https://dc01:8443", {"stream": "lw_lab1_abcd", "view_token": "vt1", "started_by": "prof"})
+        self.assertIn("/demo-viewer.html?", url)
+        self.assertIn("stream=lw_lab1_abcd", url)
+        self.assertIn("token=vt1", url)
+
+        with mock.patch("agent.demo_view.shutil.which", side_effect=lambda b: "/usr/bin/chromium" if b == "chromium" else None):
+            cmd = pick_kiosk_browser_cmd(url)
+        self.assertEqual(cmd[0], "/usr/bin/chromium")
+        self.assertIn("--kiosk", cmd)
+        self.assertIn(f"--app={url}", cmd)
+
+        rt = self.base / "run_demo"
+        rt.mkdir()
+        (rt / DEMO_DIRECTIVE_FILE).write_text(json.dumps({
+            "active": True,
+            "stream": "lw_lab1_abcd",
+            "view_token": "vt1",
+            "started_by": "prof",
+        }), encoding="utf-8")
+
+        calls: list[list[str]] = []
+
+        def fake_run(c, **_kwargs):
+            calls.append(list(c))
+            return mock.MagicMock(returncode=1 if "is-active" in c else 0)
+
+        with mock.patch("agent.demo_view.shutil.which", side_effect=lambda b: f"/usr/bin/{b}" if b in ("systemctl", "systemd-run", "chromium") else None), \
+             mock.patch("agent.demo_view.subprocess.run", side_effect=fake_run):
+            self.assertTrue(sync_demo_view(rt, "https://dc01:8443"))
+        self.assertTrue(any("systemd-run" in c[0] and f"--unit={DEMO_UNIT}" in c for c in calls))
+
+        (rt / DEMO_DIRECTIVE_FILE).unlink()
+        calls.clear()
+        with mock.patch("agent.demo_view.shutil.which", side_effect=lambda b: f"/usr/bin/{b}" if b in ("systemctl", "systemd-run") else None), \
+             mock.patch("agent.demo_view.subprocess.run", side_effect=lambda c, **_: (calls.append(list(c)) or mock.MagicMock(returncode=0))):
+            self.assertFalse(sync_demo_view(rt, "https://dc01:8443"))
+        self.assertTrue(any("stop" in c and DEMO_UNIT in c for c in calls))
+
 
 if __name__ == "__main__":
     unittest.main()

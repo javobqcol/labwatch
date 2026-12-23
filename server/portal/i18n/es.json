@@ -80,5 +80,10 @@
   "picker_no_groups": "No se encontraron grupos AD",
   "picker_press_enter_custom": "Pulsa Enter para añadir \"{val}\"",
   "msg_access_saved": "Grupos de acceso del portal actualizados.",
-  "err_admin_groups_required": "Se requiere al menos un grupo AD de administradores."
+  "err_admin_groups_required": "Se requiere al menos un grupo AD de administradores.",
+  "btn_demo_start": "Transmitir Pantalla (Demo)",
+  "btn_demo_stop": "Detener Transmisión",
+  "msg_demo_started": "Transmitiendo tu pantalla a este salón.",
+  "msg_demo_stopped": "Transmisión detenida.",
+  "err_demo_not_installed": "MediaMTX no está instalado en este servidor (ejecuta install-mediamtx.sh)."
 }
