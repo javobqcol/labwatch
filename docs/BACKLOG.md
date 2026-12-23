@@ -19,6 +19,7 @@
 
 ## P2 — Future Evaluation (v2.3+)
 
+- **Toolbar Button Display Preference (Appearance Modal):** Add optional setting in the Appearance modal (`localStorage`) to render room toolbar actions as **icons only**, **icons + text**, or **text only**.
 - **GNOME Wayland (Mutter) Screen Capture:** Extend `client/agent/capture.py` beyond `spectacle` (KDE Plasma) and `grim` (wlroots) to support GNOME Wayland (`org.gnome.Shell.Screenshot` / XDG Screenshot Portal / PipeWire) — currently GNOME workstations (e.g. Fedora Workstation `10.10.0.66`) register `En línea` in LabWatch but show *"Sin vista previa"* because Mutter blocks `spectacle`.
 - ~~**Teacher Screen Broadcast ("Demo Mode"):**~~ **Implemented (`dev`, 2026-12-23)** — Pinned `MediaMTX v1.23.0` opt-in installer (`server/scripts/install-mediamtx.sh` with SHA-256 + `.bak` rollback, loopback signaling `127.0.0.1:8889`, UDP `:8189`), `server/app/demo.py` (`DemoSessionManager` + WHIP/WHEP signaling proxy + `Location` rewrite), `/api/v1/rooms/<id>/demo/{start,stop}` + `/api/v1/demo/signal/<stream>/<whip|whep>` in `labwatch-server` (`:8443`), Portal **Broadcast Screen** WHIP button (`#btn_demo_toggle`), fullscreen WHEP viewer (`demo-viewer.{html,js}`), and `client/agent/demo_view.py` kiosk browser launcher (`systemd-run --user`). *(1-to-1 remote control stays on `krfb` + `noVNC`.)*
 - **Offline-First Compressed Student Folder Sync:** Moved to `linux-ad-gpo` Core P2 backlog (belongs in fleet/profile layer rather than classroom monitoring; can also be deployed standalone via Logon Scripts for weak-Wi-Fi schools).
