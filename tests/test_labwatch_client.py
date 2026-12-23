@@ -206,6 +206,68 @@ class TestLabwatchClientHooks(unittest.TestCase):
             _sync_attention_overlay(self.cfg, False)
             self.assertTrue(any("stop" in c and ATTENTION_UNIT in c for c in calls))
 
+    def test_exam_mode_closes_browsers_only_on_transition_to_exam(self) -> None:
+        """Browser warning + SIGTERM fires strictly once on -> exam, never on exam->exam or exam->normal."""
+        from agent.hooks import close_user_browsers_for_exam
+
+        user = "student1"
+        with mock.patch("agent.hooks.close_user_browsers_for_exam") as m_close, \
+             mock.patch("agent.hooks.subprocess.run"):
+            # normal -> normal: no close
+            apply_system_hooks(self.cfg, policy={"mode": "normal"}, active_user=user)
+            m_close.assert_not_called()
+
+            # normal -> attention: no close
+            apply_system_hooks(self.cfg, policy={"mode": "attention"}, active_user=user)
+            m_close.assert_not_called()
+
+            # attention -> exam: close once
+            apply_system_hooks(self.cfg, policy={"mode": "exam"}, active_user=user)
+            m_close.assert_called_once_with(user)
+
+            # exam -> exam: never loop
+            apply_system_hooks(self.cfg, policy={"mode": "exam"}, active_user=user)
+            self.assertEqual(m_close.call_count, 1)
+
+            # exam -> normal: never kill on exit
+            apply_system_hooks(self.cfg, policy={"mode": "normal"}, active_user=user)
+            self.assertEqual(m_close.call_count, 1)
+
+            # normal -> exam again: close once more
+            apply_system_hooks(self.cfg, policy={"mode": "exam"}, active_user=user)
+            self.assertEqual(m_close.call_count, 2)
+
+        # Direct helper test: sends notify-send + graceful SIGTERM only for matched browser procs
+        calls: list[list[str]] = []
+
+        def fake_sub(cmd, **_kwargs):
+            calls.append(list(cmd))
+            if "pgrep" in cmd[0]:
+                return mock.MagicMock(returncode=0 if cmd[-1] in ("firefox", "chromium") else 1)
+            return mock.MagicMock(returncode=0)
+
+        fake_pw = mock.MagicMock(pw_uid=10042, pw_gid=10000)
+        with mock.patch("agent.hooks.pwd.getpwnam", return_value=fake_pw), \
+             mock.patch("agent.hooks.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"), \
+             mock.patch("agent.hooks.Path.exists", return_value=True), \
+             mock.patch("agent.hooks.os.geteuid", return_value=1000), \
+             mock.patch("agent.hooks.subprocess.run", side_effect=fake_sub):
+            closed = close_user_browsers_for_exam(user, delay_sec=0.0)
+
+        self.assertEqual(closed, ["firefox", "chromium"])
+        self.assertTrue(any("notify-send" in c[0] for c in calls))
+        term_calls = [c for c in calls if "pkill" in c[0]]
+        self.assertEqual(len(term_calls), 2)
+        self.assertTrue(all("-TERM" in c and "-x" in c and "10042" in c for c in term_calls))
+
+        # No running browsers -> no notify-send, no pkill
+        no_calls: list[list[str]] = []
+        with mock.patch("agent.hooks.pwd.getpwnam", return_value=fake_pw), \
+             mock.patch("agent.hooks.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"), \
+             mock.patch("agent.hooks.subprocess.run", side_effect=lambda cmd, **_: (no_calls.append(list(cmd)) or mock.MagicMock(returncode=1))):
+            self.assertEqual(close_user_browsers_for_exam(user, delay_sec=0.0), [])
+        self.assertFalse(any("notify-send" in c[0] or "pkill" in c[0] for c in no_calls))
+
 
 if __name__ == "__main__":
     unittest.main()

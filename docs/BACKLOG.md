@@ -10,7 +10,7 @@
 
 ## P1 — Next Release (v2.2)
 
-- **Exam Mode — Close/Restart Open Browsers on `→ exam`:** In `client/agent/hooks.py`, trigger a one-time warning (`notify-send`) + graceful `SIGTERM` on running browsers (`firefox`, `firefox-esr`, `librewolf`, `chrome`, `chromium`, `brave`, `msedge`) strictly when transitioning into `exam` mode (never loop every 4 s, never kill on `exam → normal`). Fixes Firefox ignoring `policies.json` updates while open and closes pre-opened tabs in Chromium-based browsers.
+- ~~**Exam Mode — Close/Restart Open Browsers on `→ exam`:**~~ **Done (`dev`, 2026-12-23)** — In `client/agent/hooks.py`, `close_user_browsers_for_exam()` checks running browser processes (`pgrep -u <uid> -x`), sends a one-time `notify-send` warning on the user's session bus, waits 2 s, and sends graceful `SIGTERM` (`pkill -TERM`) strictly on transitions into `exam` mode (`prev_mode != "exam" and mode == "exam"`). Never loops on `exam → exam`, never kills on `exam → normal`.
 - **Remote Control Transparency Notification:** Desktop notification (`notify-send`) on the student workstation whenever a teacher opens or closes an interactive noVNC remote assistance session (`"Remote assistance started by <teacher>"`).
 - **Instant Open URL / Broadcast Message to Room:** One-click teacher action to open a URL (`xdg-open`) or show a non-blocking toast notification across all active workstations in a room (or selected hosts).
 - **Classroom Printing Control:**

@@ -13,12 +13,31 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
+import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 from . import AGENT_VERSION
 from .config import ClientConfig
+
+EXAM_BROWSER_PROCS: tuple[str, ...] = (
+    "firefox",
+    "firefox-esr",
+    "firefox-bin",
+    "librewolf",
+    "chrome",
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+    "brave",
+    "brave-browser",
+    "msedge",
+    "microsoft-edge",
+)
+EXAM_CLOSE_DELAY_SEC = 2.0
 
 
 def _write_atomic(path: Path, text: str, mode: int = 0o644) -> bool:
@@ -74,6 +93,86 @@ def build_labwatch_browser_policies(mode: str, allowlist: list[str]) -> tuple[di
     return {}, {}
 
 
+def _read_prev_mode(state_file: Path) -> str:
+    if not state_file.is_file():
+        return ""
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        return str(data.get("mode") or "").strip().lower()
+    except Exception:
+        return ""
+
+
+def close_user_browsers_for_exam(active_user: str, *, delay_sec: float = EXAM_CLOSE_DELAY_SEC) -> list[str]:
+    """Notify the active user and gracefully SIGTERM running browsers once on -> exam transition."""
+    if not active_user or active_user in ("root", "sddm", "plasmalogin"):
+        return []
+    try:
+        pw = pwd.getpwnam(active_user)
+        uid, gid = pw.pw_uid, pw.pw_gid
+    except KeyError:
+        return []
+
+    pgrep_bin = shutil.which("pgrep")
+    pkill_bin = shutil.which("pkill")
+    if not pgrep_bin or not pkill_bin:
+        return []
+
+    running: list[str] = []
+    for proc in EXAM_BROWSER_PROCS:
+        res = subprocess.run(
+            [pgrep_bin, "-u", str(uid), "-x", proc],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+        if res.returncode == 0:
+            running.append(proc)
+
+    if not running:
+        return []
+
+    notify_bin = shutil.which("notify-send")
+    bus_path = Path(f"/run/user/{uid}/bus")
+    if notify_bin and bus_path.exists():
+        env = {
+            **os.environ,
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus_path}",
+            "XDG_RUNTIME_DIR": f"/run/user/{uid}",
+        }
+        kwargs: dict[str, Any] = {
+            "env": env,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "timeout": 4,
+            "check": False,
+        }
+        if os.geteuid() == 0:
+            kwargs["user"] = uid
+            kwargs["group"] = gid
+        try:
+            subprocess.run(
+                [
+                    notify_bin,
+                    "--app-name=LabWatch",
+                    "--urgency=critical",
+                    "Exam Mode",
+                    "Closing open browsers to apply exam restrictions.",
+                ],
+                **kwargs,
+            )
+        except Exception:
+            pass
+
+    if delay_sec > 0:
+        time.sleep(delay_sec)
+
+    for proc in running:
+        subprocess.run(
+            [pkill_bin, "-TERM", "-u", str(uid), "-x", proc],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+    return running
+
+
 def apply_system_hooks(
     config: ClientConfig,
     *,
@@ -82,6 +181,7 @@ def apply_system_hooks(
     active_gid: int = 0,
 ) -> dict[str, Any]:
     """Apply all 5 Contract v1 hooks idempotently without mutating core-owned files."""
+    prev_mode = _read_prev_mode(config.state_file)
     mode = str(policy.get("mode") or "normal").lower()
     allowlist = policy.get("exam_allowlist") if isinstance(policy.get("exam_allowlist"), list) else []
     restricted = mode in ("exam", "attention")
@@ -153,5 +253,9 @@ def apply_system_hooks(
         json.dumps(inv_snippet, indent=2, ensure_ascii=False) + "\n",
         mode=0o644,
     )
+
+    # Strictly once on transition into exam mode (never loop on exam -> exam, never kill on exam -> normal).
+    if prev_mode != "exam" and mode == "exam" and active_user:
+        close_user_browsers_for_exam(active_user)
 
     return state_payload
