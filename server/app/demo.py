@@ -43,6 +43,7 @@ class DemoSession:
     started_by: str
     started_at: float
     expires_at: float
+    exclude_hosts: frozenset[str] = frozenset()
 
     def is_expired(self, now: float | None = None) -> bool:
         return (time.time() if now is None else now) >= self.expires_at
@@ -76,10 +77,20 @@ class DemoSessionManager:
             if sess:
                 self._by_stream.pop(sess.stream, None)
 
-    def start(self, room_id: str, actor: str, *, ttl_sec: int | None = None) -> DemoSession:
+    def start(
+        self,
+        room_id: str,
+        actor: str,
+        *,
+        exclude_hosts: list[str] | set[str] | tuple[str, ...] | None = None,
+        ttl_sec: int | None = None,
+    ) -> DemoSession:
         now = time.time()
         ttl = max(60, int(ttl_sec if ttl_sec is not None else self.default_ttl_sec))
         stream = f"lw_{_safe_room_slug(room_id)}_{secrets.token_hex(4)}"
+        excluded = frozenset(
+            str(h).strip().upper() for h in (exclude_hosts or ()) if str(h or "").strip()
+        )
         sess = DemoSession(
             room_id=room_id,
             stream=stream,
@@ -88,6 +99,7 @@ class DemoSessionManager:
             started_by=str(actor or ""),
             started_at=now,
             expires_at=now + ttl,
+            exclude_hosts=excluded,
         )
         with self._lock:
             self._prune_expired_locked(now)
@@ -119,13 +131,16 @@ class DemoSessionManager:
             "started_by": sess.started_by,
             "started_at": _utc_iso(sess.started_at),
             "expires_at": _utc_iso(sess.expires_at),
+            "exclude_hosts": sorted(sess.exclude_hosts),
         }
 
-    def get_agent_directive(self, room_id: str) -> dict[str, Any]:
+    def get_agent_directive(self, room_id: str, *, host: str = "") -> dict[str, Any]:
         with self._lock:
             self._prune_expired_locked(time.time())
             sess = self._by_room.get(room_id)
         if not sess:
+            return {"active": False}
+        if host and str(host).strip().upper() in sess.exclude_hosts:
             return {"active": False}
         return {
             "active": True,

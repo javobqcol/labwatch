@@ -752,6 +752,19 @@ class TestLabwatchHTTPServer(unittest.TestCase):
             )
             self.assertEqual(st, 403)
             self.assertEqual(len(seen_upstream), 4)
+
+            # Student showcase mode: exclude_hosts keeps the source student from receiving the viewer
+            st, _, raw = self._req(
+                "POST", "/api/v1/rooms/lab1/demo/start",
+                {"exclude_hosts": ["LAB1-PC01"]},
+                {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+            )
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(raw)["exclude_hosts"], ["LAB1-PC01"])
+            st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers={"X-Labwatch-Token": self.agent_token})
+            self.assertEqual(st, 200)
+            self.assertFalse(json.loads(raw)["demo"]["active"])
+            self._req("POST", "/api/v1/rooms/lab1/demo/stop", {}, {"Cookie": a_cookie, "X-CSRF-Token": a_csrf})
         finally:
             mtx_srv.shutdown()
             mtx_srv.server_close()

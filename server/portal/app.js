@@ -1100,9 +1100,10 @@
           return;
         }
         try {
+          const exclHosts = Array.from(SELECTED_HOSTS);
           const started = await api(`/api/v1/rooms/${encodeURIComponent(CURRENT_ROOM_ID)}/demo/start`, {
             method: "POST",
-            body: "{}",
+            body: JSON.stringify({ exclude_hosts: exclHosts }),
           });
           DEMO_ROOM_ID = CURRENT_ROOM_ID;
           DEMO_STREAM = media;

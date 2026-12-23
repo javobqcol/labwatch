@@ -384,7 +384,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             host_ou = (catalog.get(host) or {}).get("ou_rel", "")
             pol = ctx.rooms.evaluate_host_policy(host, host_ou)
             pol["remote"] = ctx.remote.get_agent_directive(host)
-            pol["demo"] = ctx.demo.get_agent_directive(str(pol.get("room_id") or ""))
+            pol["demo"] = ctx.demo.get_agent_directive(str(pol.get("room_id") or ""), host=host)
             self._send_json(pol)
             return
 
@@ -702,14 +702,20 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 if not ctx.demo.is_installed():
                     self._send_json({"ok": False, "error": "demo_not_installed"}, 503)
                     return
-                dsess = ctx.demo.start(room_id, sess["u"])
-                ctx.audit.record("demo.start", actor=sess["u"], target=room_id, ok=True, ip=self._client_ip(), details={"stream": dsess.stream})
+                raw_excl = body.get("exclude_hosts")
+                excl = [sanitize_host(str(h)) for h in raw_excl if sanitize_host(str(h))] if isinstance(raw_excl, list) else []
+                dsess = ctx.demo.start(room_id, sess["u"], exclude_hosts=excl)
+                ctx.audit.record(
+                    "demo.start", actor=sess["u"], target=room_id, ok=True,
+                    ip=self._client_ip(), details={"stream": dsess.stream, "exclude_hosts": sorted(dsess.exclude_hosts)},
+                )
                 self._send_json({
                     "ok": True,
                     "room_id": room_id,
                     "stream": dsess.stream,
                     "publish_token": dsess.publish_token,
                     "view_token": dsess.view_token,
+                    "exclude_hosts": sorted(dsess.exclude_hosts),
                     "whip_path": f"/api/v1/demo/signal/{dsess.stream}/whip",
                     "whep_path": f"/api/v1/demo/signal/{dsess.stream}/whep",
                 })
