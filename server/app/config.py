@@ -124,6 +124,8 @@ class LabwatchConfig:
     portal_dir: str = str(Path(__file__).resolve().parent.parent / "portal")
     novnc_dir: str = "/usr/share/novnc"
     vnc_port: int = 5920
+    mediamtx_bin: str = "/usr/local/bin/mediamtx"
+    mediamtx_url: str = "http://127.0.0.1:8889"
 
     admin_groups: list[str] = field(default_factory=lambda: list(DEFAULT_ADMIN_GROUPS))
     teacher_groups: list[str] = field(default_factory=lambda: list(DEFAULT_TEACHER_GROUPS))
@@ -185,6 +187,8 @@ class LabwatchConfig:
             portal_dir=raw.get("PORTAL_DIR", str(Path(__file__).resolve().parent.parent / "portal")),
             novnc_dir=raw.get("NOVNC_DIR", "/usr/share/novnc"),
             vnc_port=int(raw.get("VNC_PORT", "5920")),
+            mediamtx_bin=raw.get("MEDIAMTX_BIN", "/usr/local/bin/mediamtx"),
+            mediamtx_url=raw.get("MEDIAMTX_URL", "http://127.0.0.1:8889").rstrip("/"),
             admin_groups=admin_groups,
             teacher_groups=teacher_groups,
             session_ttl_sec=max(300, int(raw.get("SESSION_TTL_SEC", "28800"))),

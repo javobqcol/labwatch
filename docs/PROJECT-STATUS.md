@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-23
-- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle, per-room drag-and-drop card ordering (`localStorage`), unified Appearance modal (Dark/Light theme, `center` vs `split` left login layout, and admin-only background), and Exam Mode one-time browser close (`notify-send` + `SIGTERM`) on `→ exam`. **18/18 unit/integration tests passing**.
-- **Next agreed milestone:** Test Exam Mode browser close live on a lab client, then continue `v2.2` (`BACKLOG.md`: Remote Control transparency notice + Instant Open URL / room message).
+- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle, per-room drag-and-drop card ordering (`localStorage`), unified Appearance modal (Dark/Light theme, `center` vs `split` left login layout, and admin-only background), Exam Mode one-time browser close (`notify-send` + `SIGTERM`) on `→ exam`, and **Demo Mode (`MediaMTX`) Step 1** (`install-mediamtx.sh` pinned `v1.23.0` + SHA-256, `server/app/demo.py` control plane & WHIP/WHEP signaling proxy on `:8443`). **19/19 unit/integration tests passing**.
+- **Next agreed milestone:** Demo Mode Step 2 (Portal WHIP button + WHEP viewer page + `session_agent.py` kiosk browser launcher) and live test on `v2-dc01`.
 
 ---
 

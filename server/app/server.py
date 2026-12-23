@@ -25,6 +25,7 @@ from .config import (
     save_access_groups_override,
 )
 from .core_client import CoreContractClient
+from .demo import MAX_SIGNAL_BYTES, DemoSessionManager, proxy_mediamtx_signal
 from .remote import RemoteSessionManager, bridge_websocket_to_vnc, compute_ws_accept, connect_vnc_with_retry
 from .rooms import RoomManager
 from .screens import MAX_JPEG_BYTES, ScreenStore, sanitize_host
@@ -72,6 +73,7 @@ class LabwatchContext:
         sessions: SessionManager | None = None,
         audit: AuditLogger | None = None,
         remote: RemoteSessionManager | None = None,
+        demo: DemoSessionManager | None = None,
         wol_sender=send_wol,
     ) -> None:
         self.config = config
@@ -83,6 +85,7 @@ class LabwatchContext:
         self.sessions = sessions or SessionManager(secret, ttl_sec=config.session_ttl_sec, secure_cookie=config.tls_enabled)
         self.audit = audit or AuditLogger(config.audit_log)
         self.remote = remote or RemoteSessionManager(vnc_port=config.vnc_port)
+        self.demo = demo or DemoSessionManager(mediamtx_bin=config.mediamtx_bin, mediamtx_url=config.mediamtx_url)
         self.wol_sender = wol_sender
         self._access_lock = threading.RLock()
         self._access_source = "server.conf"
@@ -165,7 +168,7 @@ class LabwatchContext:
                 "last_screen_ts": live["last_screen_ts"],
                 "pending_poweroff": h_name in (room.get("pending_poweroff") or []),
             })
-        return {**room, "hosts": hosts_out}
+        return {**room, "hosts": hosts_out, "demo": self.demo.get_room_state(room["id"])}
 
 
 class LabwatchHTTPServer(ThreadingHTTPServer):
@@ -348,6 +351,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 "contract_version": CONTRACT_VERSION,
                 "domain": ctx.config.domain,
                 "org_name": ctx.config.org_name,
+                "demo_available": ctx.demo.is_installed(),
             })
             return
 
@@ -380,6 +384,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             host_ou = (catalog.get(host) or {}).get("ou_rel", "")
             pol = ctx.rooms.evaluate_host_policy(host, host_ou)
             pol["remote"] = ctx.remote.get_agent_directive(host)
+            pol["demo"] = ctx.demo.get_agent_directive(str(pol.get("room_id") or ""))
             self._send_json(pol)
             return
 
@@ -464,11 +469,69 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
 
         self._send_json({"ok": False, "error": "not_found"}, 404)
 
+    def _handle_demo_signal(self, method: str, parts: list[str], qs: dict[str, list[str]]) -> None:
+        # parts: ["api", "v1", "demo", "signal", <stream>, <whip|whep>, ...]
+        ctx = self.server.ctx
+        if len(parts) < 6:
+            self._send_json({"ok": False, "error": "not_found"}, 404)
+            return
+        stream = unquote(parts[4])
+        direction = unquote(parts[5]).lower()
+        subpath = "/".join(unquote(p) for p in parts[6:])
+        token = (self.headers.get("X-Demo-Token") or qs.get("token", [""])[0] or "").strip()
+        auth_hdr = (self.headers.get("Authorization") or "").strip()
+        if not token and auth_hdr.lower().startswith("bearer "):
+            token = auth_hdr[7:].strip()
+
+        sess = ctx.demo.validate_signal_token(stream, direction, token)
+        if not sess:
+            self._send_json({"ok": False, "error": "invalid_demo_token"}, 403)
+            return
+
+        body = b""
+        if method in ("POST", "PATCH"):
+            raw = self._read_body(MAX_SIGNAL_BYTES)
+            if raw is None:
+                return
+            body = raw
+
+        try:
+            status, out_headers, resp_body = proxy_mediamtx_signal(
+                ctx.config.mediamtx_url,
+                method=method,
+                stream=stream,
+                direction=direction,
+                subpath=subpath,
+                body=body,
+                content_type=self.headers.get("Content-Type", ""),
+                if_match=self.headers.get("If-Match", ""),
+                token_for_location=token,
+            )
+        except OSError as exc:
+            ctx.audit.record("demo.signal_error", target=f"{stream}/{direction}", ok=False, ip=self._client_ip(), details={"error": str(exc)})
+            self._send_json({"ok": False, "error": "mediamtx_unreachable"}, 502)
+            return
+
+        self.send_response(status)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in out_headers.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(resp_body)))
+        self.end_headers()
+        if resp_body:
+            self.wfile.write(resp_body)
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
         ctx = self.server.ctx
+
+        parts_sig = [p for p in path.split("/") if p]
+        if len(parts_sig) >= 6 and parts_sig[:4] == ["api", "v1", "demo", "signal"]:
+            self._handle_demo_signal("POST", parts_sig, qs)
+            return
 
         # 1. Portal Authentication
         if path == "/api/v1/auth/login":
@@ -629,6 +692,29 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "host": host, "focus": active})
                 return
 
+            if action == "demo" and len(parts) == 6 and parts[5] in ("start", "stop"):
+                sub = parts[5]
+                if sub == "stop":
+                    stopped = ctx.demo.stop(room_id)
+                    ctx.audit.record("demo.stop", actor=sess["u"], target=room_id, ok=True, ip=self._client_ip())
+                    self._send_json({"ok": True, "room_id": room_id, "stopped": stopped})
+                    return
+                if not ctx.demo.is_installed():
+                    self._send_json({"ok": False, "error": "demo_not_installed"}, 503)
+                    return
+                dsess = ctx.demo.start(room_id, sess["u"])
+                ctx.audit.record("demo.start", actor=sess["u"], target=room_id, ok=True, ip=self._client_ip(), details={"stream": dsess.stream})
+                self._send_json({
+                    "ok": True,
+                    "room_id": room_id,
+                    "stream": dsess.stream,
+                    "publish_token": dsess.publish_token,
+                    "view_token": dsess.view_token,
+                    "whip_path": f"/api/v1/demo/signal/{dsess.stream}/whip",
+                    "whep_path": f"/api/v1/demo/signal/{dsess.stream}/whep",
+                })
+                return
+
             if action == "remote" and len(parts) == 6 and parts[5] in ("start", "stop"):
                 sub = parts[5]
                 host = sanitize_host(str(body.get("host") or ""))
@@ -737,10 +823,24 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
 
         self._send_json({"ok": False, "error": "not_found"}, 404)
 
+    def do_PATCH(self) -> None:
+        parsed = urlparse(self.path)
+        parts = [p for p in parsed.path.split("/") if p]
+        qs = parse_qs(parsed.query)
+        if len(parts) >= 6 and parts[:4] == ["api", "v1", "demo", "signal"]:
+            self._handle_demo_signal("PATCH", parts, qs)
+            return
+        self._send_json({"ok": False, "error": "not_found"}, 404)
+
     def do_DELETE(self) -> None:
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
+        qs = parse_qs(parsed.query)
         ctx = self.server.ctx
+
+        if len(parts) >= 6 and parts[:4] == ["api", "v1", "demo", "signal"]:
+            self._handle_demo_signal("DELETE", parts, qs)
+            return
 
         if len(parts) == 4 and parts[:3] == ["api", "v1", "rooms"]:
             sess = self._require_session(require_csrf=True, admin_only=True)
