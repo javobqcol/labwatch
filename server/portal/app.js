@@ -172,8 +172,8 @@
       type: "button",
       class: IS_DEMO_ACTIVE_FN() ? "btn sm danger" : "btn sm accent",
       text: IS_DEMO_ACTIVE_FN() ? t("btn_demo_stop") : t("btn_demo_start"),
-      disabled: IS_DEMO_AVAIL_FN() ? undefined : "true",
     });
+    btnShare.disabled = !IS_DEMO_AVAIL_FN();
     const btnFs = el("button", { type: "button", class: "btn sm", text: t("btn_remote_fullscreen") });
     const stage = el("div", { class: "remote-stage" });
 
