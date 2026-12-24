@@ -154,6 +154,11 @@
     ZOOM_STATE = { roomId: room.id, host: h.host, imgTimer, focusTimer };
   }
 
+  let START_DEMO_FN = null;
+  let STOP_DEMO_FN = null;
+  let IS_DEMO_ACTIVE_FN = () => false;
+  let IS_DEMO_AVAIL_FN = () => false;
+
   async function openRemoteModal(room, h) {
     stopZoomFocus();
     stopRemoteSession();
@@ -163,8 +168,25 @@
     const statusBadge = el("span", { class: "badge warn", text: t("remote_connecting") });
     let viewOnly = false;
     const btnMode = el("button", { type: "button", class: "btn sm", text: t("btn_remote_view_only"), disabled: "true" });
+    const btnShare = el("button", {
+      type: "button",
+      class: IS_DEMO_ACTIVE_FN() ? "btn sm danger" : "btn sm accent",
+      text: IS_DEMO_ACTIVE_FN() ? t("btn_demo_stop") : t("btn_demo_start"),
+      disabled: IS_DEMO_AVAIL_FN() ? undefined : "true",
+    });
     const btnFs = el("button", { type: "button", class: "btn sm", text: t("btn_remote_fullscreen") });
     const stage = el("div", { class: "remote-stage" });
+
+    btnShare.addEventListener("click", async () => {
+      if (IS_DEMO_ACTIVE_FN() && STOP_DEMO_FN) {
+        await STOP_DEMO_FN(true);
+      } else if (START_DEMO_FN) {
+        await START_DEMO_FN([h.host]);
+      }
+      const active = IS_DEMO_ACTIVE_FN();
+      btnShare.className = active ? "btn sm danger" : "btn sm accent";
+      btnShare.textContent = active ? t("btn_demo_stop") : t("btn_demo_start");
+    });
 
     btnFs.addEventListener("click", () => {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -173,7 +195,7 @@
 
     const toolbar = el("div", { class: "remote-toolbar" }, [
       statusBadge,
-      el("div", { class: "action-group" }, [btnMode, btnFs]),
+      el("div", { class: "action-group" }, [btnMode, btnShare, btnFs]),
     ]);
 
     openModal(`${t("btn_remote_control")} · ${h.host} (${h.active_user || "-"})`, [toolbar, stage], [
@@ -1078,6 +1100,68 @@
       }
       if (notify) showToast(t("msg_demo_stopped"));
     }
+    async function startDemoBroadcast(excludeHosts) {
+      if (!CURRENT_ROOM_ID) return;
+      let media = null;
+      try {
+        media = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 15, max: 30 } },
+          audio: false,
+        });
+      } catch (_) {
+        return;
+      }
+      try {
+        const exclHosts = Array.isArray(excludeHosts) ? excludeHosts : Array.from(SELECTED_HOSTS);
+        const started = await api(`/api/v1/rooms/${encodeURIComponent(CURRENT_ROOM_ID)}/demo/start`, {
+          method: "POST",
+          body: JSON.stringify({ exclude_hosts: exclHosts }),
+        });
+        DEMO_ROOM_ID = CURRENT_ROOM_ID;
+        DEMO_STREAM = media;
+        const pc = new RTCPeerConnection({ iceServers: [] });
+        DEMO_PC = pc;
+        media.getTracks().forEach((tr) => {
+          pc.addTrack(tr, media);
+          tr.onended = () => { stopDemoBroadcast(true); };
+        });
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await new Promise((resolve) => {
+          if (pc.iceGatheringState === "complete") return resolve();
+          const onState = () => {
+            if (pc.iceGatheringState === "complete") {
+              pc.removeEventListener("icegatheringstatechange", onState);
+              resolve();
+            }
+          };
+          pc.addEventListener("icegatheringstatechange", onState);
+          setTimeout(resolve, 2500);
+        });
+        const res = await fetch(started.whip_path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/sdp",
+            "X-Demo-Token": started.publish_token,
+          },
+          body: pc.localDescription ? pc.localDescription.sdp : offer.sdp,
+        });
+        if (!res.ok) throw new Error(`WHIP HTTP ${res.status}`);
+        const answerSdp = await res.text();
+        await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+        setDemoUi(true);
+        showToast(t("msg_demo_started"));
+      } catch (err) {
+        media.getTracks().forEach((tr) => tr.stop());
+        await stopDemoBroadcast(false);
+        const key = `err_${err.message}`;
+        showToast(I18N[key] ? t(key) : err.message, true);
+      }
+    }
+    START_DEMO_FN = startDemoBroadcast;
+    STOP_DEMO_FN = stopDemoBroadcast;
+    IS_DEMO_ACTIVE_FN = () => !!(DEMO_PC || DEMO_STREAM);
+    IS_DEMO_AVAIL_FN = () => !!DEMO_AVAILABLE;
     if (demoBtn) {
       demoBtn.disabled = !DEMO_AVAILABLE;
       if (!DEMO_AVAILABLE) {
@@ -1089,62 +1173,7 @@
           await stopDemoBroadcast(true);
           return;
         }
-        if (!CURRENT_ROOM_ID) return;
-        let media = null;
-        try {
-          media = await navigator.mediaDevices.getDisplayMedia({
-            video: { frameRate: { ideal: 15, max: 30 } },
-            audio: false,
-          });
-        } catch (_) {
-          return;
-        }
-        try {
-          const exclHosts = Array.from(SELECTED_HOSTS);
-          const started = await api(`/api/v1/rooms/${encodeURIComponent(CURRENT_ROOM_ID)}/demo/start`, {
-            method: "POST",
-            body: JSON.stringify({ exclude_hosts: exclHosts }),
-          });
-          DEMO_ROOM_ID = CURRENT_ROOM_ID;
-          DEMO_STREAM = media;
-          const pc = new RTCPeerConnection({ iceServers: [] });
-          DEMO_PC = pc;
-          media.getTracks().forEach((tr) => {
-            pc.addTrack(tr, media);
-            tr.onended = () => { stopDemoBroadcast(true); };
-          });
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          await new Promise((resolve) => {
-            if (pc.iceGatheringState === "complete") return resolve();
-            const onState = () => {
-              if (pc.iceGatheringState === "complete") {
-                pc.removeEventListener("icegatheringstatechange", onState);
-                resolve();
-              }
-            };
-            pc.addEventListener("icegatheringstatechange", onState);
-            setTimeout(resolve, 2500);
-          });
-          const res = await fetch(started.whip_path, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/sdp",
-              "X-Demo-Token": started.publish_token,
-            },
-            body: pc.localDescription ? pc.localDescription.sdp : offer.sdp,
-          });
-          if (!res.ok) throw new Error(`WHIP HTTP ${res.status}`);
-          const answerSdp = await res.text();
-          await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
-          setDemoUi(true);
-          showToast(t("msg_demo_started"));
-        } catch (err) {
-          media.getTracks().forEach((tr) => tr.stop());
-          await stopDemoBroadcast(false);
-          const key = `err_${err.message}`;
-          showToast(I18N[key] ? t(key) : err.message, true);
-        }
+        await startDemoBroadcast(Array.from(SELECTED_HOSTS));
       });
     }
     $("btn_mode_exam").addEventListener("click", () => {

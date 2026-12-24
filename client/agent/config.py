@@ -3,12 +3,28 @@
 
 from __future__ import annotations
 
+import locale
 import os
 import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_AGENT_CONF = "/etc/labwatch/agent.conf"
+
+
+def is_spanish_locale() -> bool:
+    """Return True when the workstation/session locale is Spanish (else default English)."""
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        val = (os.environ.get(var) or "").strip().lower()
+        if val:
+            return val.startswith("es")
+    try:
+        lang, _ = locale.getlocale()
+        if lang:
+            return str(lang).lower().startswith("es")
+    except Exception:
+        pass
+    return False
 
 
 def parse_kv_file(path: str | Path) -> dict[str, str]:

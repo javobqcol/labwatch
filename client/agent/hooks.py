@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from . import AGENT_VERSION
-from .config import ClientConfig
+from .config import ClientConfig, is_spanish_locale
 
 EXAM_BROWSER_PROCS: tuple[str, ...] = (
     "firefox",
@@ -149,14 +149,12 @@ def close_user_browsers_for_exam(active_user: str, *, delay_sec: float = EXAM_CL
             kwargs["user"] = uid
             kwargs["group"] = gid
         try:
+            if is_spanish_locale():
+                title, body = "Modo Examen", "Cerrando navegadores abiertos para aplicar las restricciones de examen."
+            else:
+                title, body = "Exam Mode", "Closing open browsers to apply exam restrictions."
             subprocess.run(
-                [
-                    notify_bin,
-                    "--app-name=LabWatch",
-                    "--urgency=critical",
-                    "Exam Mode",
-                    "Closing open browsers to apply exam restrictions.",
-                ],
+                [notify_bin, "--app-name=LabWatch", "--urgency=critical", title, body],
                 **kwargs,
             )
         except Exception:
