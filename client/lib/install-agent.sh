@@ -43,6 +43,9 @@ if command -v gnome-shell >/dev/null 2>&1 && [ -d /usr/local/lib/labwatch/agent/
         /usr/share/gnome-shell/extensions/labwatch-capture@labwatch/metadata.json
     install -m 0644 -o root -g root /usr/local/lib/labwatch/agent/gnome_extension/extension.js \
         /usr/share/gnome-shell/extensions/labwatch-capture@labwatch/extension.js
+    install -d -m 0755 /etc/linux-ad-gpo/gnome-extensions.d
+    printf 'labwatch-capture@labwatch\n' > /etc/linux-ad-gpo/gnome-extensions.d/20-labwatch.list
+    chmod 0644 /etc/linux-ad-gpo/gnome-extensions.d/20-labwatch.list
 fi
 
 # 3. Root-only agent token (0600 — never readable by students!) & agent.conf
