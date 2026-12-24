@@ -91,8 +91,8 @@ def _capture_x11(out_png: Path) -> bool:
 
 def capture_screen_jpeg(*, focus: bool = False) -> bytes:
     """Capture active desktop (KDE Plasma, wlroots, GNOME Wayland extension, or X11) into a compact JPEG."""
-    max_width = 1280 if focus else 640
-    quality = 75 if focus else 55
+    max_width = 1280 if focus else 800
+    quality = 80 if focus else 68
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="lw_cap_"))
     try:
