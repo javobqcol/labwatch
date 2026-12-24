@@ -36,6 +36,15 @@ rm -rf /usr/local/lib/labwatch/agent
 tar -C /usr/local/lib/labwatch -xzf /tmp/labwatch-agent.tar.gz
 chmod -R a+rX /usr/local/lib/labwatch/agent
 
+# 2b. Optional GNOME Shell Wayland capture micro-extension (only when gnome-shell is present)
+if command -v gnome-shell >/dev/null 2>&1 && [ -d /usr/local/lib/labwatch/agent/gnome_extension ]; then
+    install -d -m 0755 /usr/share/gnome-shell/extensions/labwatch-capture@labwatch
+    install -m 0644 -o root -g root /usr/local/lib/labwatch/agent/gnome_extension/metadata.json \
+        /usr/share/gnome-shell/extensions/labwatch-capture@labwatch/metadata.json
+    install -m 0644 -o root -g root /usr/local/lib/labwatch/agent/gnome_extension/extension.js \
+        /usr/share/gnome-shell/extensions/labwatch-capture@labwatch/extension.js
+fi
+
 # 3. Root-only agent token (0600 — never readable by students!) & agent.conf
 if [ -r /tmp/labwatch-agent.token ]; then
     install -m 0600 -o root -g root /tmp/labwatch-agent.token /etc/labwatch/agent.token

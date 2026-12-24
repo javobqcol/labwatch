@@ -310,6 +310,38 @@ class TestLabwatchClientHooks(unittest.TestCase):
             self.assertFalse(sync_demo_view(rt, "https://dc01:8443"))
         self.assertTrue(any("stop" in c and DEMO_UNIT in c for c in calls))
 
+    def test_gnome_wayland_extension_and_capture_fallback(self) -> None:
+        """GNOME Wayland micro-extension manifest/JS + capture.py D-Bus/X11 fallback & uninstall cleanup."""
+        from agent.capture import _capture_gnome_dbus, _capture_x11
+
+        ext_dir = REPO_ROOT / "client" / "agent" / "gnome_extension"
+        meta = json.loads((ext_dir / "metadata.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["uuid"], "labwatch-capture@labwatch")
+        self.assertIn("45", meta["shell-version"])
+        js_src = (ext_dir / "extension.js").read_text(encoding="utf-8")
+        self.assertIn("org.labwatch.Capture", js_src)
+        self.assertIn("/tmp/lw_cap_", js_src)
+        self.assertIn("GLib.Variant", js_src)
+
+        uninstall = (REPO_ROOT / "client" / "uninstall.sh").read_text(encoding="utf-8")
+        self.assertIn("/usr/share/gnome-shell/extensions/labwatch-capture@labwatch", uninstall)
+
+        png_out = self.base / "screen.png"
+        png_out.write_bytes(b"\x89PNG\r\n\x1a\nFAKE")
+
+        def fake_gdbus(cmd, **_kwargs):
+            self.assertIn("org.labwatch.Capture.Screenshot", cmd)
+            return mock.MagicMock(returncode=0, stdout="(true,)\n")
+
+        with mock.patch("agent.capture.shutil.which", return_value="/usr/bin/gdbus"), \
+             mock.patch("agent.capture.subprocess.run", side_effect=fake_gdbus):
+            self.assertTrue(_capture_gnome_dbus(png_out))
+
+        # X11 fallback MUST refuse to run on Wayland
+        with mock.patch.dict("os.environ", {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}), \
+             mock.patch("agent.capture.shutil.which", return_value="/usr/bin/import"):
+            self.assertFalse(_capture_x11(png_out))
+
 
 if __name__ == "__main__":
     unittest.main()

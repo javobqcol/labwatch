@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-23
-- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle, per-room drag-and-drop card ordering (`localStorage`), unified Appearance modal (Dark/Light theme, `center` vs `split` left login layout, and admin-only background), Exam Mode one-time browser close (`notify-send` + `SIGTERM`) on `→ exam`, and **Demo Mode (`MediaMTX` v1.23.0)** end-to-end (installer + control plane + WHIP/WHEP proxy + Portal button + WHEP viewer + client kiosk launcher). **20/20 unit/integration tests passing**.
-- **Next agreed milestone:** Live test Demo Mode (`MediaMTX`) + Exam Mode browser close on workstations.
+- **Last updated:** 2026-12-24
+- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle, per-room drag-and-drop card ordering (`localStorage`), unified Appearance modal, Exam Mode one-time browser close on `→ exam`, **Demo Mode (`MediaMTX` v1.23.0)** + `exclude_hosts`, and **GNOME Wayland capture micro-extension** (`labwatch-capture@labwatch`). **21/21 unit/integration tests passing**.
+- **Next agreed milestone:** Live test GNOME Wayland capture on Fedora `10.10.0.66`, then tackle WebP/skip-unchanged thumbnails or Remote Control transparency notice.
 
 ---
 

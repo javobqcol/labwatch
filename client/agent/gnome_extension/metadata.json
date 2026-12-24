@@ -1,0 +1,6 @@
+{
+  "uuid": "labwatch-capture@labwatch",
+  "name": "LabWatch Capture",
+  "description": "Session-bus-only screenshot provider for LabWatch classroom monitoring.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}
