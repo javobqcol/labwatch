@@ -11,7 +11,7 @@
 ## P1 — Next Release (v2.2)
 
 - ~~**Exam Mode — Close/Restart Open Browsers on `→ exam`:**~~ **Done (`dev`, 2026-12-23)** — In `client/agent/hooks.py`, `close_user_browsers_for_exam()` checks running browser processes (`pgrep -u <uid> -x`), sends a one-time `notify-send` warning on the user's session bus, waits 2 s, and sends graceful `SIGTERM` (`pkill -TERM`) strictly on transitions into `exam` mode (`prev_mode != "exam" and mode == "exam"`). Never loops on `exam → exam`, never kills on `exam → normal`.
-- **Remote Control Transparency Notification:** Desktop notification (`notify-send`) on the student workstation whenever a teacher opens or closes an interactive noVNC remote assistance session (`"Remote assistance started by <teacher>"`).
+- ~~**Remote Control Transparency Notification:**~~ **Done (`dev`, 2026-12-24)** — Desktop notification (`notify-send`) on the student workstation whenever a teacher starts (`interactive` / `view only`) or ends an interactive noVNC remote assistance session (`client/agent/remote_vnc.py`).
 - **Instant Open URL / Broadcast Message to Room:** One-click teacher action to open a URL (`xdg-open`) or show a non-blocking toast notification across all active workstations in a room (or selected hosts).
 - **Classroom Printing Control:**
   - Live teacher toggle to pause/resume printing in a room during exams (integrating with `linux-ad-gpo` CUPS hooks).
@@ -19,7 +19,7 @@
 
 ## P2 — Future Evaluation (v2.3+)
 
-- **Smarter Grid Thumbnails (WebP + Skip-if-Unchanged):** Switch grid captures from JPEG to WebP (35–50% smaller for desktop text) and compare content hash before uploading so idle student screens send **0 bytes**. *(Do NOT run 20–30 simultaneous H.264/WebRTC streams for the grid — wastes teacher CPU/RAM decoding.)*
+- **Smarter Grid Thumbnails (WebP + Skip-if-Unchanged):** *Skip-if-unchanged **done** (`dev`, 2026-12-24, SHA-256 check in `session_agent.py`).* Still pending: switch wire format from JPEG to WebP (35–50% smaller for desktop text). *(Do NOT run 20–30 simultaneous H.264/WebRTC streams for the grid — wastes teacher CPU/RAM decoding.)*
 - **Focus Mode Video Stream via MediaMTX (1-to-1 H.264/VP8):** Replace the 1 FPS HD JPEG burst when the teacher zooms into a single student with an on-demand inter-frame WebRTC stream (15–30 FPS, lower bandwidth than full HD JPEGs) relayed through the already-installed `MediaMTX`, tearing down automatically when zoom closes. Requires PipeWire + `PermissionStore` (similar to `krfb`) on KDE/GNOME Wayland to avoid user popups.
 - **Toolbar Button Display Preference (Appearance Modal):** Add optional setting in the Appearance modal (`localStorage`) to render room toolbar actions as **icons only**, **icons + text**, or **text only**.
 - ~~**GNOME Wayland (Mutter) Screen Capture:**~~ **Done (`dev`, 2026-12-24, verified live on Fedora GNOME Shell 51.2 `10.10.0.66`)** — Minimal session-bus-only micro-extension (`client/agent/gnome_extension/`, `shell-version` 45–52, `org.labwatch.Capture` confined to `/tmp/lw_cap_*.png`, zero popups) registered via neutral `linux-ad-gpo` `/etc/linux-ad-gpo/gnome-extensions.d/20-labwatch.list` allowlist (`enabled-extensions` + `allow-extension-installation=false`).

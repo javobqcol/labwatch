@@ -110,6 +110,7 @@ rtsp: no
 rtmp: no
 hls: no
 srt: no
+moq: no
 
 webrtc: yes
 webrtcAddress: 127.0.0.1:8889

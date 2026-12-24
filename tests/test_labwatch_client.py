@@ -342,6 +342,26 @@ class TestLabwatchClientHooks(unittest.TestCase):
              mock.patch("agent.capture.shutil.which", return_value="/usr/bin/import"):
             self.assertFalse(_capture_x11(png_out))
 
+    def test_skip_unchanged_staged_screen_and_remote_notify(self) -> None:
+        """Idle screens skip rewriting staged JPEG (0 idle uploads) and remote VNC notifies user."""
+        from agent.session_agent import _write_staged_screen
+        from agent.remote_vnc import _notify_remote
+
+        rt = self.base / "rt_skip"
+        rt.mkdir()
+        jpg1 = b"\xff\xd8\xff\xe0FRAME1"
+        jpg2 = b"\xff\xd8\xff\xe0FRAME2"
+        with mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(rt)}):
+            self.assertTrue(_write_staged_screen(jpg1))
+            self.assertFalse(_write_staged_screen(jpg1))
+            self.assertTrue(_write_staged_screen(jpg2))
+
+        with mock.patch("agent.remote_vnc.shutil.which", return_value="/usr/bin/notify-send"), \
+             mock.patch("agent.remote_vnc.subprocess.run") as m_run:
+            _notify_remote("Remote Assistance", "Started")
+            m_run.assert_called_once()
+            self.assertIn("notify-send", m_run.call_args[0][0][0])
+
 
 if __name__ == "__main__":
     unittest.main()

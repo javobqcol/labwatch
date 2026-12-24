@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-24
-- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle, per-room drag-and-drop card ordering (`localStorage`), unified Appearance modal, Exam Mode one-time browser close on `→ exam`, **Demo Mode (`MediaMTX` v1.23.0)** + `exclude_hosts`, and **GNOME Wayland capture micro-extension** (`labwatch-capture@labwatch`). **21/21 unit/integration tests passing**.
-- **Next agreed milestone:** Live test GNOME Wayland capture on Fedora `10.10.0.66`, then tackle WebP/skip-unchanged thumbnails or Remote Control transparency notice.
+- **Active milestone:** **v2.1.1 Released + Active `dev` (`v2.2` UX)** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management, Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override. On `dev`: login password eye toggle, per-room drag-and-drop card ordering (`localStorage`), unified Appearance modal, Exam Mode one-time browser close on `→ exam`, **Demo Mode (`MediaMTX` v1.23.0)** + `exclude_hosts` + `moq: no`, **GNOME Shell 45–52 Wayland capture micro-extension** (verified live on Fedora 51.2), **skip-if-unchanged idle thumbnails** (SHA-256), and **noVNC transparency `notify-send`**. **22/22 unit/integration tests passing**.
+- **Next agreed milestone:** Live test GNOME `grdctl`/RDP remote control design, WebP thumbnails, or Instant Open URL / room message (`BACKLOG.md`).
 
 ---
 

@@ -8,6 +8,7 @@ Hard Rule: labwatch-agent.service MUST NEVER have PartOf=graphical-session.targe
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -33,19 +34,33 @@ def _read_state(config: ClientConfig) -> dict[str, Any]:
         return {}
 
 
-def _write_staged_screen(jpeg_bytes: bytes) -> None:
+def _write_staged_screen(jpeg_bytes: bytes) -> bool:
     """Stage captured JPEG inside XDG_RUNTIME_DIR for root labwatch-heartbeat to upload.
 
-    Students never receive read access to /etc/labwatch/agent.token.
+    Skips rewriting when the frame SHA-256 is unchanged so idle student screens avoid
+    redundant uploads over Wi-Fi. Returns True if staged, False if unchanged.
     """
     rt = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     if not rt.is_dir():
-        return
+        return False
+    digest = hashlib.sha256(jpeg_bytes).hexdigest()
+    sha_file = rt / "labwatch-screen.sha256"
     target = rt / "labwatch-screen.jpg"
+    try:
+        if target.is_file() and sha_file.is_file() and sha_file.read_text(encoding="utf-8").strip() == digest:
+            return False
+    except OSError:
+        pass
     tmp = rt / f".labwatch-screen.{os.getpid()}.tmp"
     tmp.write_bytes(jpeg_bytes)
     os.chmod(tmp, 0o644)
     os.replace(tmp, target)
+    try:
+        sha_file.write_text(digest + "\n", encoding="utf-8")
+        os.chmod(sha_file, 0o644)
+    except OSError:
+        pass
+    return True
 
 
 def _apply_audio_mute(muted: bool) -> None:

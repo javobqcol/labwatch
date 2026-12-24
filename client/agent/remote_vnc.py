@@ -172,6 +172,20 @@ def read_remote_directive(runtime_dir: Path) -> dict[str, Any]:
         return {"active": False}
 
 
+def _notify_remote(title: str, body: str) -> None:
+    """Best-effort desktop notification for remote assistance transparency."""
+    notify = shutil.which("notify-send")
+    if not notify:
+        return
+    try:
+        subprocess.run(
+            [notify, "--app-name=LabWatch", "--urgency=normal", title, body],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+    except Exception:
+        pass
+
+
 def sync_remote_vnc(runtime_dir: Path) -> bool:
     """Reconcile running krfb transient service with the root-written remote directive.
 
@@ -184,6 +198,7 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
     if not directive.get("active"):
         if vnc_dir.exists() or _unit_is_active():
             stop_remote_vnc(runtime_dir)
+            _notify_remote("Remote Assistance", "Remote assistance session ended.")
         return False
 
     ticket_id = str(directive.get("ticket_id") or "").strip()
@@ -227,4 +242,8 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
     cmd.extend([krfb_bin, "--nodialog"])
 
     res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False)
-    return res.returncode == 0
+    if res.returncode == 0:
+        mode_lbl = "interactive" if allow_control else "view only"
+        _notify_remote("Remote Assistance", f"A teacher started remote assistance ({mode_lbl}).")
+        return True
+    return False
