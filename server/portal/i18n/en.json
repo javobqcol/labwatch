@@ -16,7 +16,7 @@
   "btn_apply_exam": "Apply Exam Rules",
   "lbl_attention_msg": "Message shown on locked screens (optional)",
   "ph_attention_msg": "Please look at the front of the classroom.",
-  "btn_apply_attention": "Lock Classroom",
+  "btn_apply_attention": "Update Message",
   "stats_tpl": "{online} / {total} online · {room}",
   "no_hosts": "No workstations matched this room yet.",
   "status_online": "Online",

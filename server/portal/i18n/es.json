@@ -16,7 +16,7 @@
   "btn_apply_exam": "Aplicar Reglas de Examen",
   "lbl_attention_msg": "Mensaje en pantallas bloqueadas (opcional)",
   "ph_attention_msg": "Por favor presta atención al frente del salón.",
-  "btn_apply_attention": "Bloquear Salón",
+  "btn_apply_attention": "Actualizar Mensaje",
   "stats_tpl": "{online} / {total} en línea · {room}",
   "no_hosts": "Aún no hay equipos asignados a este salón.",
   "status_online": "En línea",
