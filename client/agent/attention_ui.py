@@ -7,19 +7,11 @@ import json
 import sys
 from pathlib import Path
 
-from .config import is_spanish_locale
+from .i18n_util import tr
 
 
 def _default_attention_texts() -> tuple[str, str]:
-    if is_spanish_locale():
-        return (
-            "LABWATCH · ATENCIÓN",
-            "Modo Atención — Por favor mira al frente del salón.",
-        )
-    return (
-        "LABWATCH · ATTENTION",
-        "Attention Mode — Please look at the front of the classroom.",
-    )
+    return tr("attention_header"), tr("attention_default_msg")
 
 
 def run_overlay(state_file: str, default_msg: str | None = None) -> int:

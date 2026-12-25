@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from .capture import capture_screen_jpeg
-from .config import ClientConfig, is_spanish_locale
+from .config import ClientConfig
 from .demo_view import sync_demo_view
+from .i18n_util import tr
 from .remote_vnc import sync_remote_vnc, write_display_meta
 
 
@@ -181,9 +182,8 @@ def handle_broadcast_directive(rt_dir: Path) -> bool:
     if kind == "message":
         notify = shutil.which("notify-send")
         if notify:
-            title = "Mensaje del docente" if is_spanish_locale() else "Message from teacher"
             subprocess.run(
-                [notify, "--app-name=LabWatch", "--urgency=normal", title, val],
+                [notify, "--app-name=LabWatch", "--urgency=normal", tr("broadcast_msg_title"), val],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=False,
             )
             return True

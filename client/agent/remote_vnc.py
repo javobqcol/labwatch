@@ -18,7 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .config import is_spanish_locale
+from .i18n_util import tr
 
 UNIT_NAME = "app-org.kde.krfb@labwatch.service"
 REMOTE_DIRECTIVE_FILE = "labwatch-remote.json"
@@ -200,10 +200,7 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
     if not directive.get("active"):
         if vnc_dir.exists() or _unit_is_active():
             stop_remote_vnc(runtime_dir)
-            if is_spanish_locale():
-                _notify_remote("Asistencia Remota", "La sesión de asistencia remota finalizó.")
-            else:
-                _notify_remote("Remote Assistance", "Remote assistance session ended.")
+            _notify_remote(tr("remote_title"), tr("remote_ended"))
         return False
 
     ticket_id = str(directive.get("ticket_id") or "").strip()
@@ -248,11 +245,7 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
 
     res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False)
     if res.returncode == 0:
-        if is_spanish_locale():
-            mode_lbl = "interactiva" if allow_control else "solo vista"
-            _notify_remote("Asistencia Remota", f"Un docente inició asistencia remota ({mode_lbl}).")
-        else:
-            mode_lbl = "interactive" if allow_control else "view only"
-            _notify_remote("Remote Assistance", f"A teacher started remote assistance ({mode_lbl}).")
+        mode_lbl = tr("remote_mode_interactive") if allow_control else tr("remote_mode_view_only")
+        _notify_remote(tr("remote_title"), tr("remote_started", mode=mode_lbl))
         return True
     return False

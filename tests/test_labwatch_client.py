@@ -387,6 +387,19 @@ class TestLabwatchClientHooks(unittest.TestCase):
             self.assertTrue(handle_broadcast_directive(rt))
             m_pop.assert_called_once()
 
+    def test_client_agent_i18n_json_parity_and_fallback(self) -> None:
+        """Client agent i18n JSON catalogs must share identical keys and fall back to en.json."""
+        from agent.i18n_util import I18N_DIR, tr
+
+        en = json.loads((I18N_DIR / "en.json").read_text(encoding="utf-8"))
+        es = json.loads((I18N_DIR / "es.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(en.keys()), set(es.keys()))
+        self.assertEqual(tr("exam_title", lang="es_CO"), "Modo Examen")
+        self.assertEqual(tr("exam_title", lang="en_US"), "Exam Mode")
+        # Unknown locale falls back cleanly to English
+        self.assertEqual(tr("exam_title", lang="tb_TB"), "Exam Mode")
+        self.assertIn("interactiva", tr("remote_started", lang="es", mode=tr("remote_mode_interactive", lang="es")))
+
 
 if __name__ == "__main__":
     unittest.main()
