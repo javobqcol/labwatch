@@ -852,10 +852,12 @@
     CSRF = me.csrf_token || "";
     $("portal_title").textContent = `${me.org_name || "LabWatch"} · LabWatch`;
     $("portal_domain").textContent = me.domain || "";
-    $("user_pill").textContent = `${USER.display_name} (${USER.role})`;
-    $("btn_manage_rooms").classList.toggle("is-hidden", USER.role !== "admin");
-    $("btn_access_groups").classList.toggle("is-hidden", USER.role !== "admin");
-    if ($("btn_bg_picker")) $("btn_bg_picker").classList.toggle("is-hidden", USER.role !== "admin");
+    const isAdmin = USER.role === "admin";
+    $("user_pill").textContent = `${USER.display_name} (${USER.role}) ▾`;
+    $("btn_manage_rooms").classList.toggle("is-hidden", !isAdmin);
+    $("btn_access_groups").classList.toggle("is-hidden", !isAdmin);
+    if ($("user_menu_admin_sep")) $("user_menu_admin_sep").classList.toggle("is-hidden", !isAdmin);
+    if ($("btn_bg_picker")) $("btn_bg_picker").classList.remove("is-hidden");
     $("login_view").classList.add("is-hidden");
     $("portal_view").classList.remove("is-hidden");
     await refreshRooms();
@@ -1048,12 +1050,36 @@
       ]);
     };
 
+    const closeUserMenu = () => {
+      const m = $("user_menu");
+      if (m) m.classList.add("is-hidden");
+      if ($("user_pill")) $("user_pill").setAttribute("aria-expanded", "false");
+    };
+    if ($("user_pill") && $("user_menu")) {
+      $("user_pill").addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const open = $("user_menu").classList.toggle("is-hidden") === false;
+        $("user_pill").setAttribute("aria-expanded", open ? "true" : "false");
+      });
+      document.addEventListener("click", (ev) => {
+        const wrap = $("user_menu_wrap");
+        if (wrap && !wrap.contains(ev.target)) closeUserMenu();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") closeUserMenu();
+      });
+    }
+
     const bgBtn = $("btn_bg_picker");
-    if (bgBtn) bgBtn.addEventListener("click", () => openAppearanceModal({ allowBg: true }));
+    if (bgBtn) bgBtn.addEventListener("click", () => {
+      closeUserMenu();
+      openAppearanceModal({ allowBg: !!(USER && USER.role === "admin") });
+    });
     const loginApBtn = $("btn_login_appearance");
     if (loginApBtn) loginApBtn.addEventListener("click", () => openAppearanceModal({ allowBg: false }));
 
     $("btn_logout").addEventListener("click", async () => {
+      closeUserMenu();
       await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
       showLogin();
     });
@@ -1064,9 +1090,54 @@
       renderRoom();
     });
 
-    $("btn_manage_rooms").addEventListener("click", openManageRoomsModal);
-    $("btn_access_groups").addEventListener("click", openAccessGroupsModal);
+    $("btn_manage_rooms").addEventListener("click", () => { closeUserMenu(); openManageRoomsModal(); });
+    $("btn_access_groups").addEventListener("click", () => { closeUserMenu(); openAccessGroupsModal(); });
     $("btn_mode_normal").addEventListener("click", () => setMode("normal"));
+
+    const bcBtn = $("btn_broadcast_room");
+    if (bcBtn) {
+      bcBtn.addEventListener("click", () => {
+        if (!CURRENT_ROOM_ID) return;
+        const targets = Array.from(SELECTED_HOSTS);
+        const sel = el("select", {}, [
+          el("option", { value: "message", text: t("bc_kind_message") }),
+          el("option", { value: "url", text: t("bc_kind_url") }),
+        ]);
+        const inp = el("input", { type: "text", placeholder: t("bc_ph_message") });
+        const errP = el("div", { class: "err-box is-hidden" });
+        sel.addEventListener("change", () => {
+          inp.placeholder = sel.value === "url" ? t("bc_ph_url") : t("bc_ph_message");
+        });
+        const targetLabel = targets.length > 0 ? `${targets.length} PC` : (isEs() ? "toda la sala" : "whole room");
+        openModal(`${t("modal_broadcast_title")} (${targetLabel})`, [
+          el("label", {}, [sel]),
+          el("label", {}, [inp]),
+          errP,
+        ], [
+          { label: t("btn_cancel"), onClick: closeModal },
+          {
+            label: t("bc_send"),
+            cls: "primary",
+            onClick: async () => {
+              errP.classList.add("is-hidden");
+              const val = inp.value.trim();
+              if (!val) return;
+              try {
+                await api(`/api/v1/rooms/${encodeURIComponent(CURRENT_ROOM_ID)}/broadcast`, {
+                  method: "POST",
+                  body: JSON.stringify({ kind: sel.value, value: val, hosts: targets }),
+                });
+                closeModal();
+                showToast(t("msg_broadcast_sent", { target: targetLabel }));
+              } catch (err) {
+                errP.textContent = err.message;
+                errP.classList.remove("is-hidden");
+              }
+            },
+          },
+        ]);
+      });
+    }
 
     // Classroom Demo Mode (1-to-N screen broadcast via MediaMTX WHIP)
     let DEMO_PC = null;

@@ -85,5 +85,14 @@
   "btn_demo_stop": "Detener Transmisión",
   "msg_demo_started": "Transmitiendo tu pantalla a este salón.",
   "msg_demo_stopped": "Transmisión detenida.",
-  "err_demo_not_installed": "MediaMTX no está instalado en este servidor (ejecuta install-mediamtx.sh)."
+  "err_demo_not_installed": "MediaMTX no está instalado en este servidor (ejecuta install-mediamtx.sh).",
+  "menu_appearance": "Apariencia",
+  "btn_broadcast_room": "Enviar Mensaje / Abrir URL",
+  "modal_broadcast_title": "Enviar Mensaje o Abrir URL",
+  "bc_kind_message": "Mensaje de notificación",
+  "bc_kind_url": "Abrir URL (http/https)",
+  "bc_ph_message": "ej. Quedan 5 minutos para terminar.",
+  "bc_ph_url": "https://moodle.ejemplo.org",
+  "bc_send": "Enviar",
+  "msg_broadcast_sent": "Enviado a {target}."
 }

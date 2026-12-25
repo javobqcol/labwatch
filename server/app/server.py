@@ -8,9 +8,11 @@ import datetime
 import hmac
 import json
 import mimetypes
+import secrets
 import ssl
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -87,6 +89,8 @@ class LabwatchContext:
         self.remote = remote or RemoteSessionManager(vnc_port=config.vnc_port)
         self.demo = demo or DemoSessionManager(mediamtx_bin=config.mediamtx_bin, mediamtx_url=config.mediamtx_url)
         self.wol_sender = wol_sender
+        self._broadcast_lock = threading.Lock()
+        self._broadcasts: dict[str, dict[str, Any]] = {}
         self._access_lock = threading.RLock()
         self._access_source = "server.conf"
         override = load_access_groups_override(config.state_dir)
@@ -118,6 +122,43 @@ class LabwatchContext:
                 "teacher_groups": list(teachers),
                 "source": "portal",
             }
+
+    def publish_broadcast(self, room_id: str, *, kind: str, value: str, targets: list[str] | None = None, ttl_sec: int = 60) -> dict[str, Any]:
+        """Queue a one-time instant message or http(s) URL open command for a room (or host subset)."""
+        k = str(kind or "").strip().lower()
+        val = str(value or "").strip()
+        if k not in ("message", "url") or not val:
+            raise ValueError("invalid_broadcast")
+        if k == "url":
+            parsed = urlparse(val)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise ValueError("invalid_url")
+            val = val[:1024]
+        else:
+            val = val[:500]
+        rec = {
+            "id": secrets.token_hex(6),
+            "kind": k,
+            "value": val,
+            "targets": {str(h).strip().upper() for h in targets if str(h).strip()} if targets else None,
+            "expires_at": time.time() + max(10, int(ttl_sec)),
+        }
+        with self._broadcast_lock:
+            self._broadcasts[room_id] = rec
+        return {"id": rec["id"], "kind": k, "value": val}
+
+    def get_broadcast_directive(self, room_id: str, host: str) -> dict[str, Any] | None:
+        with self._broadcast_lock:
+            rec = self._broadcasts.get(room_id)
+            if not rec:
+                return None
+            if time.time() >= rec["expires_at"]:
+                self._broadcasts.pop(room_id, None)
+                return None
+            targets = rec["targets"]
+            if targets is not None and str(host).strip().upper() not in targets:
+                return None
+            return {"id": rec["id"], "kind": rec["kind"], "value": rec["value"]}
 
     def read_agent_token(self) -> str:
         p = Path(self.config.agent_token_file)
@@ -385,6 +426,9 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             pol = ctx.rooms.evaluate_host_policy(host, host_ou)
             pol["remote"] = ctx.remote.get_agent_directive(host)
             pol["demo"] = ctx.demo.get_agent_directive(str(pol.get("room_id") or ""), host=host)
+            bc = ctx.get_broadcast_directive(str(pol.get("room_id") or ""), host)
+            if bc:
+                pol["broadcast"] = bc
             self._send_json(pol)
             return
 
@@ -783,6 +827,26 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                     return
                 ctx.audit.record("host.override", actor=sess["u"], target=f"{room_id}:{host}", ok=True, ip=self._client_ip())
                 self._send_json({"ok": True, "host_overrides": ov})
+                return
+
+            if action == "broadcast":
+                raw_hosts = body.get("hosts")
+                targets = [sanitize_host(str(h)) for h in raw_hosts if sanitize_host(str(h))] if isinstance(raw_hosts, list) and raw_hosts else None
+                try:
+                    bc = ctx.publish_broadcast(
+                        room_id,
+                        kind=str(body.get("kind") or "message"),
+                        value=str(body.get("value") or ""),
+                        targets=targets,
+                    )
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 400)
+                    return
+                ctx.audit.record(
+                    "room.broadcast", actor=sess["u"], target=room_id, ok=True,
+                    ip=self._client_ip(), details={"kind": bc["kind"], "targets": targets or "all"},
+                )
+                self._send_json({"ok": True, "broadcast": bc})
                 return
 
             if action == "wol":

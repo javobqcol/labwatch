@@ -85,5 +85,14 @@
   "btn_demo_stop": "Stop Broadcast",
   "msg_demo_started": "Broadcasting your screen to this room.",
   "msg_demo_stopped": "Screen broadcast stopped.",
-  "err_demo_not_installed": "MediaMTX is not installed on this server (run install-mediamtx.sh)."
+  "err_demo_not_installed": "MediaMTX is not installed on this server (run install-mediamtx.sh).",
+  "menu_appearance": "Appearance",
+  "btn_broadcast_room": "Send Message / Open URL",
+  "modal_broadcast_title": "Send Message or Open URL",
+  "bc_kind_message": "Notification message",
+  "bc_kind_url": "Open URL (http/https)",
+  "bc_ph_message": "e.g. 5 minutes left for the quiz.",
+  "bc_ph_url": "https://moodle.example.org",
+  "bc_send": "Send",
+  "msg_broadcast_sent": "Sent to {target}."
 }

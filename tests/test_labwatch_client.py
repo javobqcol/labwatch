@@ -362,6 +362,31 @@ class TestLabwatchClientHooks(unittest.TestCase):
             m_run.assert_called_once()
             self.assertIn("notify-send", m_run.call_args[0][0][0])
 
+    def test_broadcast_directive_message_url_and_once_only(self) -> None:
+        """Room broadcast executes notify-send / xdg-open strictly once and rejects non-http URLs."""
+        from agent.session_agent import handle_broadcast_directive
+
+        rt = self.base / "rt_bc"
+        rt.mkdir()
+        (rt / "labwatch-broadcast.json").write_text(json.dumps({"id": "b1", "kind": "message", "value": "Hola"}), encoding="utf-8")
+        with mock.patch("agent.session_agent.shutil.which", return_value="/usr/bin/notify-send"), \
+             mock.patch("agent.session_agent.subprocess.run") as m_run:
+            self.assertTrue(handle_broadcast_directive(rt))
+            self.assertFalse(handle_broadcast_directive(rt))  # same id -> never repeats
+            m_run.assert_called_once()
+
+        (rt / "labwatch-broadcast.json").write_text(json.dumps({"id": "b2", "kind": "url", "value": "file:///etc/passwd"}), encoding="utf-8")
+        with mock.patch("agent.session_agent.shutil.which", return_value="/usr/bin/xdg-open"), \
+             mock.patch("agent.session_agent.subprocess.Popen") as m_pop:
+            self.assertFalse(handle_broadcast_directive(rt))
+            m_pop.assert_not_called()
+
+        (rt / "labwatch-broadcast.json").write_text(json.dumps({"id": "b3", "kind": "url", "value": "https://example.org"}), encoding="utf-8")
+        with mock.patch("agent.session_agent.shutil.which", return_value="/usr/bin/xdg-open"), \
+             mock.patch("agent.session_agent.subprocess.Popen") as m_pop:
+            self.assertTrue(handle_broadcast_directive(rt))
+            m_pop.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

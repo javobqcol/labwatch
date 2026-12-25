@@ -59,24 +59,22 @@
 
       <div class="top-right">
         <select id="room_select" class="room-select" aria-label="Room"></select>
-        <button id="btn_manage_rooms" class="icon-btn is-hidden" type="button" data-i18n-tip="btn_manage_rooms" title="Manage Rooms" aria-label="Manage Rooms">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>
-        </button>
-        <button id="btn_access_groups" class="icon-btn is-hidden" type="button" data-i18n-tip="btn_access_groups" title="Portal Access Groups (AD)" aria-label="Portal Access Groups (AD)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-        </button>
-        <button id="btn_bg_picker" class="icon-btn is-hidden" type="button" title="Appearance &amp; Background" aria-label="Appearance &amp; Background">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-        </button>
         <select id="portal_lang" class="lang-select" aria-label="Language">
           <option value="auto">Auto</option>
           <option value="en">English</option>
           <option value="es">Español</option>
         </select>
-        <span id="user_pill" class="user-pill"></span>
-        <button id="btn_logout" class="icon-btn" type="button" data-i18n-tip="btn_logout" title="Sign Out" aria-label="Sign Out">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        </button>
+        <div id="user_menu_wrap" class="user-menu-wrap">
+          <button id="user_pill" class="user-pill user-pill-btn" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+          <div id="user_menu" class="user-menu is-hidden" role="menu">
+            <button id="btn_bg_picker" class="user-menu-item" type="button" role="menuitem" data-i18n="menu_appearance">Appearance</button>
+            <div id="user_menu_admin_sep" class="user-menu-sep is-hidden"></div>
+            <button id="btn_manage_rooms" class="user-menu-item is-hidden" type="button" role="menuitem" data-i18n="btn_manage_rooms">Manage Rooms</button>
+            <button id="btn_access_groups" class="user-menu-item is-hidden" type="button" role="menuitem" data-i18n="btn_access_groups">Portal Access Groups (AD)</button>
+            <div class="user-menu-sep"></div>
+            <button id="btn_logout" class="user-menu-item danger" type="button" role="menuitem" data-i18n="btn_logout">Sign Out</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -97,6 +95,9 @@
       </div>
 
       <div class="action-group">
+        <button id="btn_broadcast_room" class="icon-btn" type="button" data-i18n-tip="btn_broadcast_room" title="Send Message / Open URL" aria-label="Send Message / Open URL">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </button>
         <button id="btn_demo_toggle" class="icon-btn accent" type="button" data-i18n-tip="btn_demo_start" title="Broadcast Screen (Demo)" aria-label="Broadcast Screen (Demo)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         </button>

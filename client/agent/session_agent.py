@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .capture import capture_screen_jpeg
-from .config import ClientConfig
+from .config import ClientConfig, is_spanish_locale
 from .demo_view import sync_demo_view
 from .remote_vnc import sync_remote_vnc, write_display_meta
 
@@ -155,6 +155,46 @@ def _sync_attention_overlay(config: ClientConfig, active: bool) -> None:
         pid_file.unlink(missing_ok=True)
 
 
+def handle_broadcast_directive(rt_dir: Path) -> bool:
+    """Execute a one-time room broadcast (notify-send message or xdg-open http(s) URL)."""
+    src = rt_dir / "labwatch-broadcast.json"
+    last_file = rt_dir / "labwatch-broadcast.last"
+    if not src.is_file() or src.is_symlink():
+        return False
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+        bid = str(data.get("id") or "").strip()
+        kind = str(data.get("kind") or "").strip().lower()
+        val = str(data.get("value") or "").strip()
+    except Exception:
+        return False
+    if not bid or not val or kind not in ("message", "url"):
+        return False
+    prev_id = last_file.read_text(encoding="utf-8", errors="ignore").strip() if last_file.is_file() else ""
+    if prev_id == bid:
+        return False
+    try:
+        last_file.write_text(bid + "\n", encoding="utf-8")
+        os.chmod(last_file, 0o600)
+    except OSError:
+        pass
+    if kind == "message":
+        notify = shutil.which("notify-send")
+        if notify:
+            title = "Mensaje del docente" if is_spanish_locale() else "Message from teacher"
+            subprocess.run(
+                [notify, "--app-name=LabWatch", "--urgency=normal", title, val],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=False,
+            )
+            return True
+    elif kind == "url" and (val.startswith("http://") or val.startswith("https://")):
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, val], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return True
+    return False
+
+
 def run_session_tick(config: ClientConfig) -> int:
     state = _read_state(config)
     mode = str(state.get("mode") or "normal").lower()
@@ -167,6 +207,7 @@ def run_session_tick(config: ClientConfig) -> int:
         write_display_meta(rt)
         sync_remote_vnc(rt)
         sync_demo_view(rt, config.server_url)
+        handle_broadcast_directive(rt)
 
     # Normal mode: 1 compact capture per timer tick (~4-5s).
     # Focus Turbo-FPS mode (teacher zoomed this host): capture 4 frames @ 1 FPS in HD!

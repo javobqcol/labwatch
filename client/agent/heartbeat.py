@@ -179,6 +179,36 @@ def _sync_user_demo_directive(uid: int, gid: int, demo: dict[str, Any] | None) -
         )
 
 
+def _sync_user_broadcast_directive(uid: int, gid: int, broadcast: dict[str, Any] | None) -> None:
+    """Write or clear per-user 0600 broadcast directive (message / open URL) and nudge session agent."""
+    if uid < 1000:
+        return
+    rt_dir = Path(f"/run/user/{uid}")
+    if not rt_dir.is_dir():
+        return
+    dest = rt_dir / "labwatch-broadcast.json"
+    if not (isinstance(broadcast, dict) and broadcast.get("id") and broadcast.get("kind") in ("message", "url")):
+        dest.unlink(missing_ok=True)
+        return
+    payload = json.dumps({
+        "id": str(broadcast["id"]),
+        "kind": str(broadcast["kind"]),
+        "value": str(broadcast.get("value") or ""),
+    }, ensure_ascii=False) + "\n"
+    old = dest.read_text(encoding="utf-8", errors="ignore") if dest.is_file() and not dest.is_symlink() else ""
+    if old != payload:
+        tmp = rt_dir / f".labwatch-broadcast.{os.getpid()}.tmp"
+        tmp.write_text(payload, encoding="utf-8")
+        os.chown(tmp, uid, gid)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, dest)
+        if (rt_dir / "bus").exists():
+            subprocess.run(
+                ["systemctl", "--user", "-M", f"{uid}@.host", "start", "--no-block", "labwatch-agent.service"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+            )
+
+
 def run_heartbeat_tick(config: ClientConfig) -> int:
     host = config.hostname_short
     user, uid, gid = detect_active_session()
@@ -193,6 +223,7 @@ def run_heartbeat_tick(config: ClientConfig) -> int:
         apply_system_hooks(config, policy=policy, active_user=user, active_gid=gid)
         _sync_user_remote_directive(uid, gid, policy.get("remote") if isinstance(policy.get("remote"), dict) else None)
         _sync_user_demo_directive(uid, gid, policy.get("demo") if isinstance(policy.get("demo"), dict) else None)
+        _sync_user_broadcast_directive(uid, gid, policy.get("broadcast") if isinstance(policy.get("broadcast"), dict) else None)
         if policy.get("poweroff") is True:
             client.send_heartbeat({
                 "host": host,

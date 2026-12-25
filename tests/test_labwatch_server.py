@@ -769,6 +769,35 @@ class TestLabwatchHTTPServer(unittest.TestCase):
             mtx_srv.shutdown()
             mtx_srv.server_close()
 
+    def test_room_broadcast_message_url_and_isolation(self) -> None:
+        t_cookie, t_csrf = self._login("teacher1", "teachpass")
+        # Reject non-http(s) URL
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab1/broadcast",
+            {"kind": "url", "value": "javascript:alert(1)"},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 400)
+        # Room isolation
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab2/broadcast",
+            {"kind": "message", "value": "Hi"},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 403)
+        # Valid URL targeted to LAB1-PC01 only
+        st, _, raw = self._req(
+            "POST", "/api/v1/rooms/lab1/broadcast",
+            {"kind": "url", "value": "https://moodle.example.org", "hosts": ["LAB1-PC01"]},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 200)
+        bc_id = json.loads(raw)["broadcast"]["id"]
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers={"X-Labwatch-Token": self.agent_token})
+        self.assertEqual(json.loads(raw)["broadcast"]["id"], bc_id)
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB2-PC01", headers={"X-Labwatch-Token": self.agent_token})
+        self.assertNotIn("broadcast", json.loads(raw))
+
 
 if __name__ == "__main__":
     unittest.main()
