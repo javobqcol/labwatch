@@ -400,6 +400,50 @@ class TestLabwatchClientHooks(unittest.TestCase):
         self.assertEqual(tr("exam_title", lang="tb_TB"), "Exam Mode")
         self.assertIn("interactiva", tr("remote_started", lang="es", mode=tr("remote_mode_interactive", lang="es")))
 
+    def test_gnome_grdctl_vnc_remote_control_lifecycle(self) -> None:
+        """On GNOME sessions, remote_vnc uses native grdctl VNC backend and clears credentials on stop."""
+        from agent.remote_vnc import REMOTE_DIRECTIVE_FILE, sync_remote_vnc
+
+        rt = self.base / "rt_gnome_vnc"
+        rt.mkdir()
+        (rt / REMOTE_DIRECTIVE_FILE).write_text(json.dumps({
+            "active": True,
+            "ticket_id": "tkt-g1",
+            "port": 5920,
+            "password": "PassWord123",
+            "view_only": False,
+        }), encoding="utf-8")
+
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(list(cmd))
+            return mock.MagicMock(returncode=1 if "is-active" in cmd else 0)
+
+        with mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "GNOME"}), \
+             mock.patch("agent.remote_vnc.shutil.which", side_effect=lambda b: f"/usr/bin/{b}" if b == "grdctl" else None), \
+             mock.patch("agent.remote_vnc.subprocess.run", side_effect=fake_run):
+            self.assertTrue(sync_remote_vnc(rt))
+
+        flat = [" ".join(c) for c in calls]
+        self.assertTrue(any("vnc set-port 5920" in s for s in flat))
+        self.assertTrue(any("vnc set-auth-method password" in s for s in flat))
+        self.assertTrue(any("vnc disable-view-only" in s for s in flat))
+        self.assertTrue(any("vnc enable" in s for s in flat))
+        self.assertTrue(any("restart gnome-remote-desktop.service" in s for s in flat))
+
+        # Disable -> clears password & disables VNC
+        calls.clear()
+        (rt / REMOTE_DIRECTIVE_FILE).unlink()
+        with mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "GNOME"}), \
+             mock.patch("agent.remote_vnc.shutil.which", side_effect=lambda b: f"/usr/bin/{b}" if b == "grdctl" else None), \
+             mock.patch("agent.remote_vnc.subprocess.run", side_effect=fake_run):
+            self.assertFalse(sync_remote_vnc(rt))
+        flat_stop = [" ".join(c) for c in calls]
+        self.assertTrue(any("vnc disable" in s for s in flat_stop))
+        self.assertTrue(any("vnc clear-password" in s for s in flat_stop))
+        self.assertTrue(any("stop gnome-remote-desktop.service" in s for s in flat_stop))
+
 
 if __name__ == "__main__":
     unittest.main()
