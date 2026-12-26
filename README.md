@@ -1,7 +1,7 @@
 # labwatch
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Release: v2.1.0](https://img.shields.io/badge/Release-v2.1.0-0066CC.svg)](#key-capabilities-v210)
+[![Release: v2.2.0](https://img.shields.io/badge/Release-v2.2.0-0066CC.svg)](#key-capabilities-v220)
 [![Extension: linux-ad-gpo Contract v1](https://img.shields.io/badge/linux--ad--gpo-Contract%20v1.0-2ea44f.svg)](https://github.com/javobqcol/linux-ad-gpo/blob/main/docs/CONTRACT-V1.md)
 [![Portal: Standalone HTTPS :8443](https://img.shields.io/badge/Teacher%20Portal-HTTPS%20%3A8443-0066CC.svg)](#quick-start-installation)
 [![Clients: Multi-Distro Plasma 6](https://img.shields.io/badge/Clients-Arch%20%7C%20Fedora%20%7C%20Debian%20%7C%20openSUSE-1793D1.svg)](#deploying-clients-multi-distro)
@@ -47,7 +47,7 @@ flowchart LR
 
 ---
 
-## Key Capabilities (`v2.1.0`)
+## Key Capabilities (`v2.2.0`)
 
 - **Multi-Room Isolation (`Rooms`):** Independent computer labs matched automatically by Active Directory OU (`match_type: "ou"`), hostname prefix (`match_type: "prefix"`), or fallback `all`, each with isolated mode, URL allowlist, speaker mute, and power controls.
 - **Standalone Bilingual HTTPS Teacher Portal (`:8443`, EN/ES):**
