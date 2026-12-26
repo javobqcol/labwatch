@@ -21,7 +21,7 @@ if command -v pacman >/dev/null 2>&1; then
 elif command -v dnf >/dev/null 2>&1; then
     dnf install -y --skip-unavailable spectacle python3-pillow python3-tkinter krfb >/dev/null 2>&1 || true
 elif command -v apt-get >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq kde-spectacle python3-pil python3-tk krfb >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq kde-spectacle python3-pil python3-tk krfb xdg-desktop-portal xdg-desktop-portal-kde >/dev/null 2>&1 || true
 elif command -v zypper >/dev/null 2>&1; then
     zypper --non-interactive install --no-recommends spectacle python3-Pillow python3-tk krfb >/dev/null 2>&1 || true
 fi
@@ -35,6 +35,18 @@ install -d -m 0755 /usr/local/lib/labwatch /etc/labwatch /run/labwatch /run/labw
 rm -rf /usr/local/lib/labwatch/agent
 tar -C /usr/local/lib/labwatch -xzf /tmp/labwatch-agent.tar.gz
 chmod -R a+rX /usr/local/lib/labwatch/agent
+
+# 2b. Optional GNOME Shell Wayland capture micro-extension (only when gnome-shell is present)
+if command -v gnome-shell >/dev/null 2>&1 && [ -d /usr/local/lib/labwatch/agent/gnome_extension ]; then
+    install -d -m 0755 /usr/share/gnome-shell/extensions/labwatch-capture@labwatch
+    install -m 0644 -o root -g root /usr/local/lib/labwatch/agent/gnome_extension/metadata.json \
+        /usr/share/gnome-shell/extensions/labwatch-capture@labwatch/metadata.json
+    install -m 0644 -o root -g root /usr/local/lib/labwatch/agent/gnome_extension/extension.js \
+        /usr/share/gnome-shell/extensions/labwatch-capture@labwatch/extension.js
+    install -d -m 0755 /etc/linux-ad-gpo/gnome-extensions.d
+    printf 'labwatch-capture@labwatch\n' > /etc/linux-ad-gpo/gnome-extensions.d/20-labwatch.list
+    chmod 0644 /etc/linux-ad-gpo/gnome-extensions.d/20-labwatch.list
+fi
 
 # 3. Root-only agent token (0600 — never readable by students!) & agent.conf
 if [ -r /tmp/labwatch-agent.token ]; then

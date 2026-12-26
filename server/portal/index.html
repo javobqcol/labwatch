@@ -23,12 +23,20 @@
         </label>
         <label>
           <span data-i18n="fld_password">Password</span>
-          <input id="login_pass" type="password" autocomplete="current-password" required placeholder="••••••••">
+          <div class="pw-wrap">
+            <input id="login_pass" type="password" autocomplete="current-password" required placeholder="••••••••">
+            <button id="btn_login_pw_toggle" type="button" class="pw-toggle" aria-pressed="false" aria-label="Show password" title="Show password">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </label>
         <button type="submit" class="btn primary full" data-i18n="btn_signin">Sign In</button>
         <p id="login_err" class="err-text is-hidden"></p>
       </form>
       <div class="login-foot">
+        <button id="btn_login_appearance" class="icon-btn sm" type="button" title="Appearance" aria-label="Appearance">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        </button>
         <select id="login_lang" class="lang-select" aria-label="Language">
           <option value="auto">Auto</option>
           <option value="en">English</option>
@@ -51,21 +59,22 @@
 
       <div class="top-right">
         <select id="room_select" class="room-select" aria-label="Room"></select>
-        <button id="btn_manage_rooms" class="icon-btn is-hidden" type="button" data-i18n-tip="btn_manage_rooms" title="Manage Rooms" aria-label="Manage Rooms">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>
-        </button>
-        <button id="btn_access_groups" class="icon-btn is-hidden" type="button" data-i18n-tip="btn_access_groups" title="Portal Access Groups (AD)" aria-label="Portal Access Groups (AD)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-        </button>
         <select id="portal_lang" class="lang-select" aria-label="Language">
           <option value="auto">Auto</option>
           <option value="en">English</option>
           <option value="es">Español</option>
         </select>
-        <span id="user_pill" class="user-pill"></span>
-        <button id="btn_logout" class="icon-btn" type="button" data-i18n-tip="btn_logout" title="Sign Out" aria-label="Sign Out">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        </button>
+        <div id="user_menu_wrap" class="user-menu-wrap">
+          <button id="user_pill" class="user-pill user-pill-btn" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+          <div id="user_menu" class="user-menu is-hidden" role="menu">
+            <button id="btn_bg_picker" class="user-menu-item" type="button" role="menuitem" data-i18n="menu_appearance">Appearance</button>
+            <div id="user_menu_admin_sep" class="user-menu-sep is-hidden"></div>
+            <button id="btn_manage_rooms" class="user-menu-item is-hidden" type="button" role="menuitem" data-i18n="btn_manage_rooms">Manage Rooms</button>
+            <button id="btn_access_groups" class="user-menu-item is-hidden" type="button" role="menuitem" data-i18n="btn_access_groups">Portal Access Groups (AD)</button>
+            <div class="user-menu-sep"></div>
+            <button id="btn_logout" class="user-menu-item danger" type="button" role="menuitem" data-i18n="btn_logout">Sign Out</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -86,6 +95,12 @@
       </div>
 
       <div class="action-group">
+        <button id="btn_broadcast_room" class="icon-btn" type="button" data-i18n-tip="btn_broadcast_room" title="Send Message / Open URL" aria-label="Send Message / Open URL">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button id="btn_demo_toggle" class="icon-btn accent" type="button" data-i18n-tip="btn_demo_start" title="Broadcast Screen (Demo)" aria-label="Broadcast Screen (Demo)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        </button>
         <input id="chk_mute" type="checkbox" class="is-hidden">
         <button id="btn_mute_toggle" class="icon-btn" type="button" data-i18n-tip="lbl_mute" title="Mute Speakers" aria-label="Mute Speakers">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>

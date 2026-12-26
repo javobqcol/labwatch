@@ -1,0 +1,12 @@
+{
+  "exam_title": "Exam Mode",
+  "exam_body": "Closing open browsers to apply exam restrictions.",
+  "remote_title": "Remote Assistance",
+  "remote_started": "A teacher started remote assistance ({mode}).",
+  "remote_ended": "Remote assistance session ended.",
+  "remote_mode_interactive": "interactive",
+  "remote_mode_view_only": "view only",
+  "attention_header": "LABWATCH · ATTENTION",
+  "attention_default_msg": "Attention Mode — Please look at the front of the classroom.",
+  "broadcast_msg_title": "Message from teacher"
+}

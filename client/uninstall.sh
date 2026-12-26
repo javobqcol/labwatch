@@ -90,6 +90,8 @@ rm -f /usr/local/bin/labwatch-heartbeat \
       /usr/local/bin/labwatch-check-usb \
       /usr/local/bin/labwatch-session-agent \
       /etc/tmpfiles.d/labwatch-client.conf
-rm -rf /usr/local/lib/labwatch /etc/labwatch /run/labwatch
+rm -rf /usr/local/lib/labwatch /etc/labwatch /run/labwatch \
+       /usr/share/gnome-shell/extensions/labwatch-capture@labwatch \
+       /etc/linux-ad-gpo/gnome-extensions.d/20-labwatch.list
 
 echo "[$_LW_H] ✔ labwatch-agent uninstalled cleanly (linux-ad-gpo Core hooks untouched)."

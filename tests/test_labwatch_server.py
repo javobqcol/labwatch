@@ -615,6 +615,189 @@ class TestLabwatchHTTPServer(unittest.TestCase):
         self.assertEqual(rm.resolve_host_room("V2-DEBIAN", "OU=Sala 2,OU=Workstations")["id"], "sala-2")
         self.assertEqual(rm.resolve_host_room("V2-OTHER", "OU=Workstations")["id"], "default")
 
+    def test_demo_mode_mediamtx_control_and_signal_proxy(self) -> None:
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from app.demo import DemoSessionManager, rewrite_mediamtx_location
+
+        # 1. Location header rewriting for trickle-ICE PATCH/DELETE
+        self.assertEqual(
+            rewrite_mediamtx_location("/lw_lab1_abcd1234/whip/session-9", "lw_lab1_abcd1234", "whip", "tok123"),
+            "/api/v1/demo/signal/lw_lab1_abcd1234/whip/session-9?token=tok123",
+        )
+
+        # 2. Not installed -> 503 demo_not_installed
+        a_cookie, a_csrf = self._login("admin1", "adminpass")
+        t_cookie, t_csrf = self._login("teacher1", "teachpass")
+        self.ctx.demo = DemoSessionManager(mediamtx_bin=str(self.base / "missing-mediamtx"), mediamtx_url="http://127.0.0.1:1")
+        st, _, raw = self._req("POST", "/api/v1/rooms/lab1/demo/start", {}, {"Cookie": t_cookie, "X-CSRF-Token": t_csrf})
+        self.assertEqual(st, 503)
+        self.assertEqual(json.loads(raw)["error"], "demo_not_installed")
+
+        # 3. Mock loopback MediaMTX WHIP/WHEP endpoint
+        seen_upstream: list[tuple[str, str, bytes]] = []
+
+        class MockMTX(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                seen_upstream.append(("POST", self.path, self.rfile.read(n)))
+                ans = b"v=0\r\ns=answer\r\n"
+                self.send_response(201)
+                self.send_header("Content-Type", "application/sdp")
+                self.send_header("Location", f"{self.path}/sess1")
+                self.send_header("ETag", '"e1"')
+                self.send_header("Content-Length", str(len(ans)))
+                self.end_headers()
+                self.wfile.write(ans)
+
+            def do_PATCH(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                seen_upstream.append(("PATCH", self.path, self.rfile.read(n)))
+                self.send_response(204)
+                self.end_headers()
+
+            def do_DELETE(self):
+                seen_upstream.append(("DELETE", self.path, b""))
+                self.send_response(200)
+                self.end_headers()
+
+        mtx_srv = HTTPServer(("127.0.0.1", 0), MockMTX)
+        mtx_port = mtx_srv.server_address[1]
+        mtx_thread = threading.Thread(target=mtx_srv.serve_forever, daemon=True)
+        mtx_thread.start()
+        try:
+            fake_bin = self.base / "mediamtx"
+            fake_bin.write_bytes(b"#!/bin/sh\n")
+            mtx_url = f"http://127.0.0.1:{mtx_port}"
+            self.ctx.config.mediamtx_url = mtx_url
+            self.ctx.demo = DemoSessionManager(mediamtx_bin=str(fake_bin), mediamtx_url=mtx_url)
+
+            # Room isolation: prof1 (lab1) cannot start demo in lab2
+            st, _, _ = self._req("POST", "/api/v1/rooms/lab2/demo/start", {}, {"Cookie": t_cookie, "X-CSRF-Token": t_csrf})
+            self.assertEqual(st, 403)
+
+            # prof1 starts demo in lab1
+            st, _, raw = self._req("POST", "/api/v1/rooms/lab1/demo/start", {}, {"Cookie": t_cookie, "X-CSRF-Token": t_csrf})
+            self.assertEqual(st, 200)
+            started = json.loads(raw)
+            stream = started["stream"]
+            pub_tok = started["publish_token"]
+            view_tok = started["view_token"]
+            self.assertNotEqual(pub_tok, view_tok)
+
+            # Health reports demo_available=True
+            st, _, raw = self._req("GET", "/api/v1/health")
+            self.assertEqual(st, 200)
+            self.assertTrue(json.loads(raw)["demo_available"])
+
+            # Agent policy exposes demo directive ONLY to hosts in lab1
+            st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers={"X-Labwatch-Token": self.agent_token})
+            self.assertEqual(st, 200)
+            pol1 = json.loads(raw)
+            self.assertTrue(pol1["demo"]["active"])
+            self.assertEqual(pol1["demo"]["stream"], stream)
+            self.assertEqual(pol1["demo"]["view_token"], view_tok)
+
+            st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB2-PC01", headers={"X-Labwatch-Token": self.agent_token})
+            self.assertEqual(st, 200)
+            self.assertFalse(json.loads(raw)["demo"]["active"])
+
+            # Security: viewer token cannot publish (WHIP) -> 403
+            st, _, _ = self._req(
+                "POST", f"/api/v1/demo/signal/{stream}/whip",
+                b"v=0\r\n",
+                headers={"X-Demo-Token": view_tok, "Content-Type": "application/sdp"},
+            )
+            self.assertEqual(st, 403)
+
+            # Publisher WHIP POST -> 201 with rewritten Location
+            st, hdrs, resp_sdp = self._req(
+                "POST", f"/api/v1/demo/signal/{stream}/whip",
+                b"v=0\r\ns=offer\r\n",
+                headers={"X-Demo-Token": pub_tok, "Content-Type": "application/sdp"},
+            )
+            self.assertEqual(st, 201)
+            self.assertIn(b"s=answer", resp_sdp)
+            loc = hdrs.get("Location") or hdrs.get("location") or ""
+            self.assertEqual(loc, f"/api/v1/demo/signal/{stream}/whip/sess1?token={pub_tok}")
+
+            # Trickle-ICE PATCH & DELETE forward cleanly
+            st, _, _ = self._req(
+                "PATCH", loc,
+                b"a=candidate:1\r\n",
+                headers={"Content-Type": "application/trickle-ice-sdpfrag", "If-Match": '"e1"'},
+            )
+            self.assertEqual(st, 204)
+            st, _, _ = self._req("DELETE", loc)
+            self.assertEqual(st, 200)
+
+            # Viewer WHEP POST succeeds with view_token
+            st, _, _ = self._req(
+                "POST", f"/api/v1/demo/signal/{stream}/whep",
+                b"v=0\r\ns=view\r\n",
+                headers={"X-Demo-Token": view_tok, "Content-Type": "application/sdp"},
+            )
+            self.assertEqual(st, 201)
+
+            # Stop demo -> invalidates tokens & clears agent policy
+            st, _, raw = self._req("POST", "/api/v1/rooms/lab1/demo/stop", {}, {"Cookie": a_cookie, "X-CSRF-Token": a_csrf})
+            self.assertEqual(st, 200)
+            self.assertTrue(json.loads(raw)["stopped"])
+            st, _, _ = self._req(
+                "POST", f"/api/v1/demo/signal/{stream}/whep",
+                b"v=0\r\n",
+                headers={"X-Demo-Token": view_tok, "Content-Type": "application/sdp"},
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(len(seen_upstream), 4)
+
+            # Student showcase mode: exclude_hosts keeps the source student from receiving the viewer
+            st, _, raw = self._req(
+                "POST", "/api/v1/rooms/lab1/demo/start",
+                {"exclude_hosts": ["LAB1-PC01"]},
+                {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+            )
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(raw)["exclude_hosts"], ["LAB1-PC01"])
+            st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers={"X-Labwatch-Token": self.agent_token})
+            self.assertEqual(st, 200)
+            self.assertFalse(json.loads(raw)["demo"]["active"])
+            self._req("POST", "/api/v1/rooms/lab1/demo/stop", {}, {"Cookie": a_cookie, "X-CSRF-Token": a_csrf})
+        finally:
+            mtx_srv.shutdown()
+            mtx_srv.server_close()
+
+    def test_room_broadcast_message_url_and_isolation(self) -> None:
+        t_cookie, t_csrf = self._login("teacher1", "teachpass")
+        # Reject non-http(s) URL
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab1/broadcast",
+            {"kind": "url", "value": "javascript:alert(1)"},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 400)
+        # Room isolation
+        st, _, _ = self._req(
+            "POST", "/api/v1/rooms/lab2/broadcast",
+            {"kind": "message", "value": "Hi"},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 403)
+        # Valid URL targeted to LAB1-PC01 only
+        st, _, raw = self._req(
+            "POST", "/api/v1/rooms/lab1/broadcast",
+            {"kind": "url", "value": "https://moodle.example.org", "hosts": ["LAB1-PC01"]},
+            {"Cookie": t_cookie, "X-CSRF-Token": t_csrf},
+        )
+        self.assertEqual(st, 200)
+        bc_id = json.loads(raw)["broadcast"]["id"]
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB1-PC01", headers={"X-Labwatch-Token": self.agent_token})
+        self.assertEqual(json.loads(raw)["broadcast"]["id"], bc_id)
+        st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB2-PC01", headers={"X-Labwatch-Token": self.agent_token})
+        self.assertNotIn("broadcast", json.loads(raw))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ Hard Rule: labwatch-agent.service MUST NEVER have PartOf=graphical-session.targe
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -19,6 +20,8 @@ from typing import Any
 
 from .capture import capture_screen_jpeg
 from .config import ClientConfig
+from .demo_view import sync_demo_view
+from .i18n_util import tr
 from .remote_vnc import sync_remote_vnc, write_display_meta
 
 
@@ -32,19 +35,33 @@ def _read_state(config: ClientConfig) -> dict[str, Any]:
         return {}
 
 
-def _write_staged_screen(jpeg_bytes: bytes) -> None:
+def _write_staged_screen(jpeg_bytes: bytes) -> bool:
     """Stage captured JPEG inside XDG_RUNTIME_DIR for root labwatch-heartbeat to upload.
 
-    Students never receive read access to /etc/labwatch/agent.token.
+    Skips rewriting when the frame SHA-256 is unchanged so idle student screens avoid
+    redundant uploads over Wi-Fi. Returns True if staged, False if unchanged.
     """
     rt = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     if not rt.is_dir():
-        return
+        return False
+    digest = hashlib.sha256(jpeg_bytes).hexdigest()
+    sha_file = rt / "labwatch-screen.sha256"
     target = rt / "labwatch-screen.jpg"
+    try:
+        if target.is_file() and sha_file.is_file() and sha_file.read_text(encoding="utf-8").strip() == digest:
+            return False
+    except OSError:
+        pass
     tmp = rt / f".labwatch-screen.{os.getpid()}.tmp"
     tmp.write_bytes(jpeg_bytes)
     os.chmod(tmp, 0o644)
     os.replace(tmp, target)
+    try:
+        sha_file.write_text(digest + "\n", encoding="utf-8")
+        os.chmod(sha_file, 0o644)
+    except OSError:
+        pass
+    return True
 
 
 def _apply_audio_mute(muted: bool) -> None:
@@ -139,6 +156,45 @@ def _sync_attention_overlay(config: ClientConfig, active: bool) -> None:
         pid_file.unlink(missing_ok=True)
 
 
+def handle_broadcast_directive(rt_dir: Path) -> bool:
+    """Execute a one-time room broadcast (notify-send message or xdg-open http(s) URL)."""
+    src = rt_dir / "labwatch-broadcast.json"
+    last_file = rt_dir / "labwatch-broadcast.last"
+    if not src.is_file() or src.is_symlink():
+        return False
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+        bid = str(data.get("id") or "").strip()
+        kind = str(data.get("kind") or "").strip().lower()
+        val = str(data.get("value") or "").strip()
+    except Exception:
+        return False
+    if not bid or not val or kind not in ("message", "url"):
+        return False
+    prev_id = last_file.read_text(encoding="utf-8", errors="ignore").strip() if last_file.is_file() else ""
+    if prev_id == bid:
+        return False
+    try:
+        last_file.write_text(bid + "\n", encoding="utf-8")
+        os.chmod(last_file, 0o600)
+    except OSError:
+        pass
+    if kind == "message":
+        notify = shutil.which("notify-send")
+        if notify:
+            subprocess.run(
+                [notify, "--app-name=LabWatch", "--urgency=normal", tr("broadcast_msg_title"), val],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=False,
+            )
+            return True
+    elif kind == "url" and (val.startswith("http://") or val.startswith("https://")):
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, val], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return True
+    return False
+
+
 def run_session_tick(config: ClientConfig) -> int:
     state = _read_state(config)
     mode = str(state.get("mode") or "normal").lower()
@@ -150,6 +206,8 @@ def run_session_tick(config: ClientConfig) -> int:
     if rt.is_dir():
         write_display_meta(rt)
         sync_remote_vnc(rt)
+        sync_demo_view(rt, config.server_url)
+        handle_broadcast_directive(rt)
 
     # Normal mode: 1 compact capture per timer tick (~4-5s).
     # Focus Turbo-FPS mode (teacher zoomed this host): capture 4 frames @ 1 FPS in HD!

@@ -18,9 +18,67 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .i18n_util import tr
+
 UNIT_NAME = "app-org.kde.krfb@labwatch.service"
+GRD_UNIT_NAME = "gnome-remote-desktop.service"
 REMOTE_DIRECTIVE_FILE = "labwatch-remote.json"
 DISPLAY_META_FILE = "labwatch-display.json"
+
+
+def is_gnome_session() -> bool:
+    """Return True when the active graphical session is GNOME."""
+    desk = (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
+    return "gnome" in desk
+
+
+def _grd_is_active() -> bool:
+    res = subprocess.run(
+        ["systemctl", "--user", "is-active", "--quiet", GRD_UNIT_NAME],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+    )
+    return res.returncode == 0
+
+
+def stop_gnome_remote_vnc(runtime_dir: Path) -> None:
+    """Disable GNOME Remote Desktop VNC, clear ephemeral password, and stop daemon."""
+    if shutil.which("grdctl"):
+        for args in (["vnc", "disable"], ["vnc", "clear-password"]):
+            subprocess.run(
+                ["grdctl", *args],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=False,
+            )
+    subprocess.run(
+        ["systemctl", "--user", "stop", GRD_UNIT_NAME],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+    )
+    vnc_dir = runtime_dir / "labwatch-vnc"
+    if vnc_dir.is_dir():
+        shutil.rmtree(vnc_dir, ignore_errors=True)
+
+
+def _start_gnome_remote_vnc(*, port: int, password: str, allow_control: bool) -> bool:
+    grd = shutil.which("grdctl")
+    if not grd:
+        return False
+    view_flag = "disable-view-only" if allow_control else "enable-view-only"
+    cmds = [
+        [grd, "vnc", "set-port", str(int(port))],
+        [grd, "vnc", "disable-port-negotiation"],
+        [grd, "vnc", "set-auth-method", "password"],
+        [grd, "vnc", view_flag],
+        [grd, "vnc", "set-password", password],
+        [grd, "vnc", "enable"],
+    ]
+    for cmd in cmds:
+        res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+        if res.returncode != 0:
+            return False
+    res_up = subprocess.run(
+        ["systemctl", "--user", "restart", GRD_UNIT_NAME],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
+    )
+    return res_up.returncode == 0
 
 
 def kde_obscure_password(password: str) -> str:
@@ -172,6 +230,20 @@ def read_remote_directive(runtime_dir: Path) -> dict[str, Any]:
         return {"active": False}
 
 
+def _notify_remote(title: str, body: str) -> None:
+    """Best-effort desktop notification for remote assistance transparency."""
+    notify = shutil.which("notify-send")
+    if not notify:
+        return
+    try:
+        subprocess.run(
+            [notify, "--app-name=LabWatch", "--urgency=normal", title, body],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False,
+        )
+    except Exception:
+        pass
+
+
 def sync_remote_vnc(runtime_dir: Path) -> bool:
     """Reconcile running krfb transient service with the root-written remote directive.
 
@@ -180,16 +252,39 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
     directive = read_remote_directive(runtime_dir)
     vnc_dir = runtime_dir / "labwatch-vnc"
     ticket_file = vnc_dir / "ticket.id"
+    use_gnome = is_gnome_session() and bool(shutil.which("grdctl"))
 
     if not directive.get("active"):
-        if vnc_dir.exists() or _unit_is_active():
+        if use_gnome:
+            if vnc_dir.exists() or _grd_is_active():
+                stop_gnome_remote_vnc(runtime_dir)
+                _notify_remote(tr("remote_title"), tr("remote_ended"))
+        elif vnc_dir.exists() or _unit_is_active():
             stop_remote_vnc(runtime_dir)
+            _notify_remote(tr("remote_title"), tr("remote_ended"))
         return False
 
     ticket_id = str(directive.get("ticket_id") or "").strip()
     password = str(directive.get("password") or "")
     port = int(directive.get("port") or 5920)
     allow_control = not bool(directive.get("view_only", False))
+
+    if use_gnome:
+        if not ticket_id or not password:
+            return False
+        cur_ticket = ticket_file.read_text(encoding="utf-8").strip() if ticket_file.is_file() else ""
+        if cur_ticket == ticket_id and _grd_is_active():
+            return True
+        stop_gnome_remote_vnc(runtime_dir)
+        vnc_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(vnc_dir, 0o700)
+        ticket_file.write_text(ticket_id + "\n", encoding="utf-8")
+        os.chmod(ticket_file, 0o600)
+        if _start_gnome_remote_vnc(port=port, password=password, allow_control=allow_control):
+            mode_lbl = tr("remote_mode_interactive") if allow_control else tr("remote_mode_view_only")
+            _notify_remote(tr("remote_title"), tr("remote_started", mode=mode_lbl))
+            return True
+        return False
 
     if not ticket_id or not password or not shutil.which("krfb") or not shutil.which("systemd-run"):
         return False
@@ -227,4 +322,8 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
     cmd.extend([krfb_bin, "--nodialog"])
 
     res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False)
-    return res.returncode == 0
+    if res.returncode == 0:
+        mode_lbl = tr("remote_mode_interactive") if allow_control else tr("remote_mode_view_only")
+        _notify_remote(tr("remote_title"), tr("remote_started", mode=mode_lbl))
+        return True
+    return False

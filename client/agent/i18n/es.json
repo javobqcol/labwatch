@@ -1,0 +1,12 @@
+{
+  "exam_title": "Modo Examen",
+  "exam_body": "Cerrando navegadores abiertos para aplicar las restricciones de examen.",
+  "remote_title": "Asistencia Remota",
+  "remote_started": "Un docente inició asistencia remota ({mode}).",
+  "remote_ended": "La sesión de asistencia remota finalizó.",
+  "remote_mode_interactive": "interactiva",
+  "remote_mode_view_only": "solo vista",
+  "attention_header": "LABWATCH · ATENCIÓN",
+  "attention_default_msg": "Modo Atención — Por favor mira al frente del salón.",
+  "broadcast_msg_title": "Mensaje del docente"
+}

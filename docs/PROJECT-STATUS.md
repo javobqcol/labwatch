@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-16
-- **Active milestone:** **v2.1.0 Release-Ready & Clean-Install Verified** — Interactive Remote Control (`noVNC` + on-demand `krfb` Wayland with fractional `display_scale`), Portal AD Group Access Management (`admin_groups`, `teacher_groups`, `allowed_groups`), Contract v1 `client_deploy` hook, hardened `labwatch-attention.service`, per-host speaker mute override, polished CLI `--help` + `man labwatch(8)`, `/etc/labwatch` `0770` clean-install fix verified live on fresh Debian 13 (`v3-dc01`), and refreshed v2.1.0 `README.md`/`README.es.md` with Multi-Room AD playbook. **15/15 unit/integration tests passing**.
-- **Next agreed milestone:** Add screenshots, tag & publish GitHub Release `v2.1.0` alongside `linux-ad-gpo` `v2.0.0`, then start v2.2 (`BACKLOG.md`: Remote Control transparency notice + Instant Open URL / room message).
+- **Last updated:** 2026-12-26
+- **Active milestone:** **v2.2.0 Released (`main` + `dev`)** — Ships Interactive Remote Control (`noVNC` + `krfb` on **Arch/Fedora KDE/Debian** + native **`grdctl` VNC + RFB TLS 1.2 proxy on Fedora GNOME 51.2**), **Demo Mode (`MediaMTX v1.23.0`)** + `exclude_hosts` + Share button in noVNC modal, **Exam Mode** one-time browser close on `→ exam`, **unified role-aware Settings dropdown**, **Instant Message / Open URL broadcast**, **extensible client JSON i18n (`en`/`es`)**, **GNOME Shell 45–52 Wayland capture**, **skip-if-unchanged thumbnails** (`800px q68` → `1280px q80`), and Chromium Snap policy dir. **26/26 unit/integration tests passing**.
+- **Next agreed milestone:** Evaluate optional `guacd`/RDP backend for Ubuntu 26.04 GNOME (whose `gnome-remote-desktop 50.2` omits VNC) and real-school Demo Mode testing.
 
 ---
 

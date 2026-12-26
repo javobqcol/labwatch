@@ -1,7 +1,7 @@
 # labwatch
 
 [![Licencia: GPL v3](https://img.shields.io/badge/Licencia-GPLv3-blue.svg)](LICENSE)
-[![Versión: v2.1.0](https://img.shields.io/badge/Versi%C3%B3n-v2.1.0-0066CC.svg)](#capacidades-principales-v210)
+[![Versión: v2.2.0](https://img.shields.io/badge/Versi%C3%B3n-v2.2.0-0066CC.svg)](#capacidades-principales-v220)
 [![Extensión: linux-ad-gpo Contract v1](https://img.shields.io/badge/linux--ad--gpo-Contract%20v1.0-2ea44f.svg)](https://github.com/javobqcol/linux-ad-gpo/blob/main/docs/CONTRACT-V1.md)
 [![Portal: HTTPS Independiente :8443](https://img.shields.io/badge/Portal%20Docente-HTTPS%20%3A8443-0066CC.svg)](#inicio-rápido-instalación)
 [![Clientes: Multi-Distro Plasma 6](https://img.shields.io/badge/Clientes-Arch%20%7C%20Fedora%20%7C%20Debian%20%7C%20openSUSE-1793D1.svg)](#despliegue-de-clientes-multi-distribución-kde-plasma-6)
@@ -47,7 +47,7 @@ flowchart LR
 
 ---
 
-## Capacidades principales (`v2.1.0`)
+## Capacidades principales (`v2.2.0`)
 
 - **Aislamiento Multi-Aula (*Rooms*):** salas independientes asociadas automáticamente por OU de Active Directory (`match_type: "ou"`), prefijo de nombre (`match_type: "prefix"`) o respaldo `all`, cada una con su propio modo, lista blanca de URLs, silencio y control de energía.
 - **Portal Docente HTTPS bilingüe (`:8443`, EN/ES):**

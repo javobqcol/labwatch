@@ -41,6 +41,7 @@ class ClientConfig:
         default_factory=lambda: [
             "/etc/opt/chrome/policies/managed",
             "/etc/chromium/policies/managed",
+            "/var/snap/chromium/current/policies/managed",
             "/etc/brave/policies/managed",
             "/etc/opt/edge/policies/managed",
         ]

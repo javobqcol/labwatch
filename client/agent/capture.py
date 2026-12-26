@@ -45,14 +45,59 @@ def _resize_jpeg_if_available(src_path: Path, max_width: int, quality: int) -> b
     return src_path.read_bytes() if src_path.is_file() else b""
 
 
+def _capture_gnome_dbus(out_png: Path) -> bool:
+    """Capture GNOME Wayland desktop via session-bus-only labwatch-capture@labwatch extension."""
+    gdbus = shutil.which("gdbus")
+    if not gdbus:
+        return False
+    res = subprocess.run(
+        [
+            gdbus, "call", "--session",
+            "--dest", "org.labwatch.Capture",
+            "--object-path", "/org/labwatch/Capture",
+            "--method", "org.labwatch.Capture.Screenshot",
+            str(out_png),
+        ],
+        capture_output=True, text=True, timeout=5, check=False,
+    )
+    if res.returncode != 0 or "true" not in (res.stdout or "").lower():
+        return False
+    return out_png.is_file() and out_png.stat().st_size > 0
+
+
+def _capture_x11(out_png: Path) -> bool:
+    """Fallback X11 root capture (used only when running on X11, never on Wayland)."""
+    sess_type = (os.environ.get("XDG_SESSION_TYPE") or "").strip().lower()
+    if sess_type == "wayland" or (os.environ.get("WAYLAND_DISPLAY") and sess_type != "x11"):
+        return False
+    if not os.environ.get("DISPLAY"):
+        return False
+    if shutil.which("import"):
+        res = subprocess.run(
+            ["import", "-window", "root", str(out_png)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+        )
+        if res.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
+            return True
+    if shutil.which("scrot"):
+        res = subprocess.run(
+            ["scrot", "-o", str(out_png)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+        )
+        if res.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
+            return True
+    return False
+
+
 def capture_screen_jpeg(*, focus: bool = False) -> bytes:
-    """Capture active KDE Plasma 6 desktop into a compact JPEG thumbnail."""
-    max_width = 1280 if focus else 640
-    quality = 75 if focus else 55
+    """Capture active desktop (KDE Plasma, wlroots, GNOME Wayland extension, or X11) into a compact JPEG."""
+    max_width = 1280 if focus else 800
+    quality = 80 if focus else 68
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="lw_cap_"))
     try:
         raw_path = tmp_dir / "screen.jpg"
+        png_path = tmp_dir / "screen.png"
         captured = False
 
         if shutil.which("spectacle"):
@@ -63,7 +108,6 @@ def capture_screen_jpeg(*, focus: bool = False) -> bytes:
             captured = res.returncode == 0 and raw_path.is_file() and raw_path.stat().st_size > 0
 
         if not captured and shutil.which("grim"):
-            png_path = tmp_dir / "screen.png"
             res = subprocess.run(
                 ["grim", "-t", "jpeg", "-q", str(quality), str(raw_path)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
@@ -75,6 +119,14 @@ def capture_screen_jpeg(*, focus: bool = False) -> bytes:
                 if res2.returncode == 0 and png_path.is_file():
                     raw_path = png_path
                     captured = True
+
+        if not captured and _capture_gnome_dbus(png_path):
+            raw_path = png_path
+            captured = True
+
+        if not captured and _capture_x11(png_path):
+            raw_path = png_path
+            captured = True
 
         if not captured:
             return b""
