@@ -484,21 +484,53 @@
     mb.className = `badge ${room.mode === "normal" ? "ok" : (room.mode === "exam" ? "warn" : "err")}`;
 
     const grid = $("hosts_grid");
-    grid.innerHTML = "";
     if (!hosts.length) {
+      grid.dataset.roomSig = "";
+      grid.innerHTML = "";
       grid.appendChild(el("p", { class: "muted", text: t("no_hosts") }));
       return;
     }
 
-    const bust = Date.now();
     const roomHostSet = new Set(hosts.map((h) => h.host));
     Array.from(SELECTED_HOSTS).forEach((sh) => { if (!roomHostSet.has(sh)) SELECTED_HOSTS.delete(sh); });
+
+    const roomSig = `${room.id}|${document.documentElement.lang}|` + JSON.stringify(hosts.map((h) => [
+      h.host, !!h.online, h.active_user || "", h.ip || "", !!h.has_screen,
+      !!h.pending_poweroff, h.effective_mode || "", !!h.effective_mute, !!h.mac,
+    ]));
+
+    // Fast path: keep DOM intact and only preload-swap thumbnails whose timestamp changed (zero flicker)
+    if (grid.dataset.roomSig === roomSig) {
+      hosts.forEach((h) => {
+        if (!h.has_screen || !h.last_screen_ts) return;
+        const img = grid.querySelector(`.host-card[data-host="${CSS.escape(h.host)}"] .screen-box img`);
+        if (!img) return;
+        const nextTs = String(h.last_screen_ts);
+        if (img.dataset.screenTs === nextTs) return;
+        img.dataset.screenTs = nextTs;
+        const nextUrl = `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${nextTs}`;
+        const pre = new Image();
+        pre.onload = () => {
+          if (img.dataset.screenTs === nextTs) img.src = nextUrl;
+        };
+        pre.src = nextUrl;
+      });
+      updateBatchBar();
+      return;
+    }
+
+    grid.dataset.roomSig = roomSig;
+    grid.innerHTML = "";
+    const bust = Date.now();
 
     hosts.forEach((h) => {
       const screenBox = el("div", { class: "screen-box" });
       if (h.has_screen) {
-        const imgUrl = `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${h.last_screen_ts || bust}`;
-        screenBox.appendChild(el("img", { src: imgUrl, alt: h.host }));
+        const tsVal = String(h.last_screen_ts || bust);
+        const imgUrl = `/api/v1/screens/${encodeURIComponent(h.host)}.jpg?t=${tsVal}`;
+        const imgEl = el("img", { src: imgUrl, alt: h.host });
+        imgEl.dataset.screenTs = tsVal;
+        screenBox.appendChild(imgEl);
         screenBox.addEventListener("click", () => openZoomModal(room, h));
       } else {
         screenBox.appendChild(el("div", { class: "screen-ph", text: h.online ? t("no_screen") : t("status_offline") }));
