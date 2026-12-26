@@ -75,6 +75,8 @@ class ScreenStore:
         mode: str = "normal",
         agent_version: str = "",
         display_scale: float = 1.0,
+        remote_backend: str = "",
+        remote_ticket_id: str = "",
     ) -> dict[str, Any]:
         safe = sanitize_host(host)
         if not safe:
@@ -86,6 +88,7 @@ class ScreenStore:
             scale = 1.0
         now = time.time()
         clean_user = str(active_user or "").strip()
+        clean_backend = str(remote_backend or "").strip().lower()[:32]
         eff_state = str(session_state or ("active" if clean_user else "sddm")).strip().lower()
         if not clean_user and eff_state != "offline":
             eff_state = "sddm"
@@ -99,6 +102,8 @@ class ScreenStore:
                 "mode": mode or "normal",
                 "agent_version": agent_version or hb.get("agent_version", ""),
                 "display_scale": scale,
+                "remote_backend": clean_backend or hb.get("remote_backend", ""),
+                "remote_ticket_id": str(remote_ticket_id or "").strip()[:64],
                 "last_seen_ts": now,
             })
             if not clean_user or eff_state == "sddm":
@@ -135,6 +140,8 @@ class ScreenStore:
             "session_state": eff_state,
             "reported_mode": str(hb.get("mode") or "normal"),
             "display_scale": float(hb.get("display_scale") or 1.0),
+            "remote_backend": str(hb.get("remote_backend") or ""),
+            "remote_ticket_id": str(hb.get("remote_ticket_id") or ""),
             "has_screen": has_screen,
             "last_seen_ts": int(last_seen) if last_seen else 0,
             "last_screen_ts": int(last_screen) if (has_screen and last_screen) else 0,

@@ -28,6 +28,13 @@ from .config import (
 )
 from .core_client import CoreContractClient
 from .demo import MAX_SIGNAL_BYTES, DemoSessionManager, proxy_mediamtx_signal
+from .guac_proxy import (
+    GUAC_WS_SUBPROTOCOL,
+    bridge_websocket_to_guacd,
+    connect_guacd,
+    handshake_guacd_rdp,
+    is_guacd_available,
+)
 from .remote import RemoteSessionManager, bridge_websocket_to_vnc, compute_ws_accept, connect_vnc_with_retry
 from .rooms import RoomManager
 from .screens import MAX_JPEG_BYTES, ScreenStore, sanitize_host
@@ -86,7 +93,7 @@ class LabwatchContext:
         secret = load_or_create_secret(config.session_secret_file)
         self.sessions = sessions or SessionManager(secret, ttl_sec=config.session_ttl_sec, secure_cookie=config.tls_enabled)
         self.audit = audit or AuditLogger(config.audit_log)
-        self.remote = remote or RemoteSessionManager(vnc_port=config.vnc_port)
+        self.remote = remote or RemoteSessionManager(vnc_port=config.vnc_port, rdp_port=config.rdp_port)
         self.demo = demo or DemoSessionManager(mediamtx_bin=config.mediamtx_bin, mediamtx_url=config.mediamtx_url)
         self.wol_sender = wol_sender
         self._broadcast_lock = threading.Lock()
@@ -204,6 +211,7 @@ class LabwatchContext:
                 "effective_mute": eff_mute,
                 "override": override,
                 "display_scale": live.get("display_scale", 1.0),
+                "remote_backend": live.get("remote_backend", ""),
                 "has_screen": live["has_screen"],
                 "last_seen_ts": live["last_seen_ts"],
                 "last_screen_ts": live["last_screen_ts"],
@@ -378,6 +386,103 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
         finally:
             ctx.remote.stop(host, room_id=room_id, ticket_id=ticket_id)
 
+    def _handle_remote_rdp_ws(self, room_id: str, host: str, ticket_id: str) -> None:
+        ctx = self.server.ctx
+        sess = self._require_session()
+        if not sess:
+            return
+        room = ctx.rooms.get_room(room_id)
+        if not room:
+            self._send_json({"ok": False, "error": "room_not_found"}, 404)
+            return
+        if not ctx.rooms.user_can_access_room(sess["role"], set(sess.get("groups") or []), room):
+            self._send_json({"ok": False, "error": "forbidden"}, 403)
+            return
+        remote_sess = ctx.remote.validate_ws_ticket(room_id=room_id, host=host, ticket_id=ticket_id)
+        if not remote_sess or remote_sess.protocol != "rdp":
+            self._send_json({"ok": False, "error": "invalid_or_expired_ticket"}, 403)
+            return
+        ws_key = (self.headers.get("Sec-WebSocket-Key") or "").strip()
+        upgrade = (self.headers.get("Upgrade") or "").strip().lower()
+        if upgrade != "websocket" or not ws_key:
+            self._send_json({"ok": False, "error": "websocket_upgrade_required"}, 426)
+            return
+
+        # Wait briefly until the workstation agent confirms it has started the matching ticket_id
+        # (prevents NLA SEC_E_MESSAGE_ALTERED race when reopening before the previous grd session stops).
+        deadline = time.time() + 12.0
+        while time.time() < (deadline - 2.0):
+            cur_tid = ctx.screens.get_host_status(host).get("remote_ticket_id", "")
+            if cur_tid == remote_sess.ticket_id:
+                break
+            time.sleep(0.25)
+
+        guac_sock = None
+        conn_id = ""
+        gbuf = None
+        last_err: Exception = OSError("guacd handshake timeout")
+        while time.time() < deadline:
+            sock = None
+            try:
+                sock = connect_guacd(ctx.config.guacd_host, ctx.config.guacd_port, timeout=4.0)
+                conn_id, gbuf = handshake_guacd_rdp(
+                    sock,
+                    hostname=remote_sess.host_ip,
+                    port=remote_sess.port,
+                    username=remote_sess.username or "labwatch",
+                    password=remote_sess.password,
+                    view_only=remote_sess.view_only,
+                    wait_sec=max(2.0, min(6.0, deadline - time.time())),
+                )
+                guac_sock = sock
+                break
+            except OSError as exc:
+                last_err = exc
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+                time.sleep(0.6)
+
+        if guac_sock is None:
+            ctx.audit.record(
+                "remote.rdp_connect_failed",
+                actor=sess["u"], target=f"{room_id}:{host}", ok=False,
+                ip=self._client_ip(), details={"host_ip": remote_sess.host_ip, "port": remote_sess.port, "error": str(last_err)},
+            )
+            self._send_json({"ok": False, "error": "rdp_unreachable"}, 502)
+            return
+
+        req_protos = [p.strip().lower() for p in (self.headers.get("Sec-WebSocket-Protocol") or "").split(",") if p.strip()]
+        accept = compute_ws_accept(ws_key)
+        lines = [
+            "HTTP/1.1 101 Switching Protocols",
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            f"Sec-WebSocket-Accept: {accept}",
+        ]
+        if GUAC_WS_SUBPROTOCOL in req_protos:
+            lines.append(f"Sec-WebSocket-Protocol: {GUAC_WS_SUBPROTOCOL}")
+        self.connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
+        self.close_connection = True
+
+        ctx.audit.record(
+            "remote.rdp_connected",
+            actor=sess["u"], target=f"{room_id}:{host}", ok=True,
+            ip=self._client_ip(), details={"host_ip": remote_sess.host_ip, "port": remote_sess.port},
+        )
+        try:
+            bridge_websocket_to_guacd(
+                self.connection,
+                guac_sock,
+                connection_id=conn_id,
+                initial_buf=gbuf,
+                on_activity=lambda: ctx.remote.touch(host, ticket_id),
+            )
+        finally:
+            ctx.remote.stop(host, room_id=room_id, ticket_id=ticket_id)
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
@@ -393,6 +498,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 "domain": ctx.config.domain,
                 "org_name": ctx.config.org_name,
                 "demo_available": ctx.demo.is_installed(),
+                "rdp_available": is_guacd_available(ctx.config.guacd_host, ctx.config.guacd_port),
             })
             return
 
@@ -491,16 +597,21 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             self._send_bytes(blob, "image/jpeg", cache_control="no-store")
             return
 
-        # WebSocket proxy for interactive noVNC remote control: /api/v1/rooms/<room>/remote/<host>/ws?ticket=<id>
+        # WebSocket proxies for interactive remote control:
+        #   noVNC: /api/v1/rooms/<room>/remote/<host>/ws?ticket=<id>
+        #   guacd: /api/v1/rooms/<room>/remote/<host>/rdp-ws?ticket=<id>
         parts = [p for p in path.split("/") if p]
-        if len(parts) == 7 and parts[:3] == ["api", "v1", "rooms"] and parts[4] == "remote" and parts[6] == "ws":
+        if len(parts) == 7 and parts[:3] == ["api", "v1", "rooms"] and parts[4] == "remote" and parts[6] in ("ws", "rdp-ws"):
             room_id = unquote(parts[3])
             host = sanitize_host(unquote(parts[5]))
             ticket_id = qs.get("ticket", [""])[0]
             if not host:
                 self._send_json({"ok": False, "error": "invalid_host"}, 400)
                 return
-            self._handle_remote_ws(room_id, host, ticket_id)
+            if parts[6] == "rdp-ws":
+                self._handle_remote_rdp_ws(room_id, host, ticket_id)
+            else:
+                self._handle_remote_ws(room_id, host, ticket_id)
             return
 
         if path.startswith("/novnc/"):
@@ -634,6 +745,8 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 mode=str(body.get("mode") or "normal"),
                 agent_version=str(body.get("agent_version") or ""),
                 display_scale=body.get("display_scale", 1.0),
+                remote_backend=str(body.get("remote_backend") or ""),
+                remote_ticket_id=str(body.get("remote_ticket_id") or ""),
             )
             self._send_json({"ok": True, "heartbeat": hb})
             return
@@ -787,24 +900,35 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                     self._send_json({"ok": False, "error": "host_ip_unknown"}, 409)
                     return
                 view_only = bool(body.get("view_only", False))
+                rdp_ok = is_guacd_available(ctx.config.guacd_host, ctx.config.guacd_port)
+                guac_js_ok = (Path(ctx.config.portal_dir) / "vendor" / "guacamole-common.min.js").is_file()
+                req_proto = str(body.get("protocol") or "").strip().lower()
+                host_backend = str(host_entry.get("remote_backend") or "").strip().lower()
+                use_rdp = bool(rdp_ok and guac_js_ok and (req_proto == "rdp" or host_backend == "grd-rdp"))
+                protocol = "rdp" if use_rdp else "vnc"
                 rsess = ctx.remote.start_or_refresh(
-                    host=host, room_id=room_id, actor=sess["u"], host_ip=host_ip, view_only=view_only,
+                    host=host, room_id=room_id, actor=sess["u"], host_ip=host_ip, view_only=view_only, protocol=protocol,
                 )
                 ctx.audit.record(
                     "remote.start", actor=sess["u"], target=f"{room_id}:{host}", ok=True,
-                    ip=self._client_ip(), details={"host_ip": host_ip, "port": rsess.port, "view_only": rsess.view_only},
+                    ip=self._client_ip(),
+                    details={"host_ip": host_ip, "port": rsess.port, "protocol": rsess.protocol, "view_only": rsess.view_only},
                 )
                 novnc_ok = (Path(ctx.config.novnc_dir) / "core" / "rfb.js").is_file()
                 self._send_json({
                     "ok": True,
                     "host": host,
+                    "protocol": rsess.protocol,
                     "ticket_id": rsess.ticket_id,
                     "port": rsess.port,
+                    "username": rsess.username,
                     "password": rsess.password,
                     "view_only": rsess.view_only,
                     "ws_path": f"/api/v1/rooms/{room_id}/remote/{host}/ws?ticket={rsess.ticket_id}",
+                    "rdp_ws_path": f"/api/v1/rooms/{room_id}/remote/{host}/rdp-ws?ticket={rsess.ticket_id}" if rsess.protocol == "rdp" else "",
                     "display_scale": float(host_entry.get("display_scale") or 1.0),
                     "novnc_available": novnc_ok,
+                    "rdp_available": rdp_ok and guac_js_ok,
                 })
                 return
 

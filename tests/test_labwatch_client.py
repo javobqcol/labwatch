@@ -444,6 +444,61 @@ class TestLabwatchClientHooks(unittest.TestCase):
         self.assertTrue(any("vnc clear-password" in s for s in flat_stop))
         self.assertTrue(any("stop gnome-remote-desktop.service" in s for s in flat_stop))
 
+    def test_sync_remote_gnome_grdctl_rdp_lifecycle(self) -> None:
+        from agent.remote_vnc import REMOTE_DIRECTIVE_FILE, detect_grd_capabilities, sync_remote_vnc
+
+        rt = Path(self.tmp.name) / "rt-grd-rdp"
+        rt.mkdir()
+        (rt / REMOTE_DIRECTIVE_FILE).write_text(json.dumps({
+            "active": True,
+            "protocol": "rdp",
+            "ticket_id": "t-grd-rdp-1",
+            "port": 3389,
+            "username": "labwatch",
+            "password": "RdpPassword12",
+            "view_only": False,
+        }), encoding="utf-8")
+
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(list(cmd))
+            if "--help" in cmd:
+                return mock.MagicMock(returncode=0, stdout="Commands:\n  rdp - RDP subcommands:\n", stderr="")
+            if cmd[0].endswith("openssl"):
+                key_idx = cmd.index("-keyout") + 1
+                out_idx = cmd.index("-out") + 1
+                Path(cmd[key_idx]).write_text("KEY", encoding="utf-8")
+                Path(cmd[out_idx]).write_text("CRT", encoding="utf-8")
+                return mock.MagicMock(returncode=0)
+            return mock.MagicMock(returncode=1 if "is-active" in cmd else 0)
+
+        with mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}), \
+             mock.patch("agent.remote_vnc.shutil.which", side_effect=lambda b: f"/usr/bin/{b}" if b in ("grdctl", "openssl") else None), \
+             mock.patch("agent.remote_vnc.subprocess.run", side_effect=fake_run):
+            self.assertEqual(detect_grd_capabilities(), (False, True))
+            self.assertTrue(sync_remote_vnc(rt))
+
+        flat = [" ".join(c) for c in calls]
+        self.assertTrue(any("rdp set-port 3389" in s for s in flat))
+        self.assertTrue(any("rdp set-auth-methods credentials" in s for s in flat))
+        self.assertTrue(any("rdp set-credentials labwatch RdpPassword12" in s for s in flat))
+        self.assertTrue(any("rdp disable-view-only" in s for s in flat))
+        self.assertTrue(any("rdp enable" in s for s in flat))
+        self.assertTrue(any("restart gnome-remote-desktop.service" in s for s in flat))
+
+        # Disable -> clears credentials & disables RDP
+        calls.clear()
+        (rt / REMOTE_DIRECTIVE_FILE).unlink()
+        with mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}), \
+             mock.patch("agent.remote_vnc.shutil.which", side_effect=lambda b: f"/usr/bin/{b}" if b in ("grdctl", "openssl") else None), \
+             mock.patch("agent.remote_vnc.subprocess.run", side_effect=fake_run):
+            self.assertFalse(sync_remote_vnc(rt))
+        flat_stop = [" ".join(c) for c in calls]
+        self.assertTrue(any("rdp disable" in s for s in flat_stop))
+        self.assertTrue(any("rdp clear-credentials" in s for s in flat_stop))
+        self.assertTrue(any("stop gnome-remote-desktop.service" in s for s in flat_stop))
+
 
 if __name__ == "__main__":
     unittest.main()
