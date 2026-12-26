@@ -86,17 +86,24 @@ def _upload_staged_screen_if_fresh(client: LabwatchApiClient, host: str, uid: in
     return 0.0
 
 
-def _read_user_display_scale(uid: int) -> float:
+def _read_user_display_meta(uid: int) -> tuple[float, str]:
     if uid < 1000:
-        return 1.0
+        return 1.0, ""
     p = Path(f"/run/user/{uid}") / DISPLAY_META_FILE
     if not p.is_file() or p.is_symlink():
-        return 1.0
+        return 1.0, ""
     try:
-        val = float(json.loads(p.read_text(encoding="utf-8")).get("display_scale", 1.0))
-        return round(val, 4) if 0.5 <= val <= 4.0 else 1.0
+        data = json.loads(p.read_text(encoding="utf-8"))
+        val = float(data.get("display_scale", 1.0))
+        scale = round(val, 4) if 0.5 <= val <= 4.0 else 1.0
+        backend = str(data.get("remote_backend") or "").strip().lower()
+        return scale, backend
     except Exception:
-        return 1.0
+        return 1.0, ""
+
+
+def _read_user_display_scale(uid: int) -> float:
+    return _read_user_display_meta(uid)[0]
 
 
 def _sync_user_remote_directive(uid: int, gid: int, remote: dict[str, Any] | None) -> None:
@@ -111,10 +118,13 @@ def _sync_user_remote_directive(uid: int, gid: int, remote: dict[str, Any] | Non
     changed = False
 
     if active:
+        proto = str(remote.get("protocol") or "vnc").strip().lower()
         payload = json.dumps({
             "active": True,
+            "protocol": proto,
             "ticket_id": str(remote.get("ticket_id") or ""),
-            "port": int(remote.get("port") or 5920),
+            "port": int(remote.get("port") or (3389 if proto == "rdp" else 5920)),
+            "username": str(remote.get("username") or ""),
             "password": str(remote.get("password") or ""),
             "view_only": bool(remote.get("view_only", False)),
         }, ensure_ascii=False) + "\n"
@@ -236,13 +246,15 @@ def run_heartbeat_tick(config: ClientConfig) -> int:
             subprocess.run(["systemctl", "poweroff"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
             return 0
 
+    display_scale, remote_backend = _read_user_display_meta(uid)
     client.send_heartbeat({
         "host": host,
         "active_user": user,
         "session_state": "active" if user else "sddm",
         "mode": mode,
         "agent_version": AGENT_VERSION,
-        "display_scale": _read_user_display_scale(uid),
+        "display_scale": display_scale,
+        "remote_backend": remote_backend,
     })
 
     # Upload fresh staged screenshot (single shot normally, or 1s burst while teacher zoomed this host)

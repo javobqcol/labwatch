@@ -66,6 +66,8 @@
   "remote_connected_view": "Connected (View Only)",
   "remote_disconnected": "Remote session disconnected",
   "remote_err_novnc": "noVNC library (/novnc/core/rfb.js) is not installed on the server.",
+  "remote_err_guac": "Guacamole RDP client library is not available on the server.",
+  "remote_err_rdp": "Could not connect to workstation RDP session (verify guacd is running and user is logged in).",
   "remote_err_connect": "Could not connect to workstation VNC session (ensure krfb is installed and user is logged in).",
   "btn_remote_view_only": "Switch to View Only",
   "btn_remote_interactive": "Enable Control",

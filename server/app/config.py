@@ -124,6 +124,9 @@ class LabwatchConfig:
     portal_dir: str = str(Path(__file__).resolve().parent.parent / "portal")
     novnc_dir: str = "/usr/share/novnc"
     vnc_port: int = 5920
+    rdp_port: int = 3389
+    guacd_host: str = "127.0.0.1"
+    guacd_port: int = 4822
     mediamtx_bin: str = "/usr/local/bin/mediamtx"
     mediamtx_url: str = "http://127.0.0.1:8889"
 
@@ -187,6 +190,9 @@ class LabwatchConfig:
             portal_dir=raw.get("PORTAL_DIR", str(Path(__file__).resolve().parent.parent / "portal")),
             novnc_dir=raw.get("NOVNC_DIR", "/usr/share/novnc"),
             vnc_port=int(raw.get("VNC_PORT", "5920")),
+            rdp_port=int(raw.get("RDP_PORT", "3389")),
+            guacd_host=raw.get("GUACD_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            guacd_port=int(raw.get("GUACD_PORT", "4822")),
             mediamtx_bin=raw.get("MEDIAMTX_BIN", "/usr/local/bin/mediamtx"),
             mediamtx_url=raw.get("MEDIAMTX_URL", "http://127.0.0.1:8889").rstrip("/"),
             admin_groups=admin_groups,

@@ -105,10 +105,12 @@
 
   function stopRemoteSession() {
     if (!REMOTE_STATE) return;
-    const { roomId, host, rfb, keepTimer } = REMOTE_STATE;
+    const { roomId, host, rfb, guac, cleanup, keepTimer } = REMOTE_STATE;
     REMOTE_STATE = null;
     clearInterval(keepTimer);
+    try { if (cleanup) cleanup(); } catch (_) {}
     try { if (rfb) rfb.disconnect(); } catch (_) {}
+    try { if (guac) guac.disconnect(); } catch (_) {}
     api(`/api/v1/rooms/${encodeURIComponent(roomId)}/remote/stop`, {
       method: "POST",
       body: JSON.stringify({ host }),
@@ -215,6 +217,113 @@
       return;
     }
 
+    const updateModeUI = () => {
+      statusBadge.className = viewOnly ? "badge" : "badge ok";
+      statusBadge.textContent = viewOnly ? t("remote_connected_view") : t("remote_connected_ctrl");
+      btnMode.textContent = viewOnly ? t("btn_remote_interactive") : t("btn_remote_view_only");
+    };
+
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+
+    if (info.protocol === "rdp") {
+      if (!info.rdp_available) {
+        statusBadge.className = "badge err";
+        statusBadge.textContent = t("remote_err_guac");
+        return;
+      }
+      let Guacamole;
+      try {
+        const mod = await import("/vendor/guacamole-common.min.js");
+        Guacamole = mod.default;
+      } catch (_) {
+        statusBadge.className = "badge err";
+        statusBadge.textContent = t("remote_err_guac");
+        return;
+      }
+      const wsUrl = `${wsProto}//${window.location.host}${info.rdp_ws_path}`;
+      const tunnel = new Guacamole.WebSocketTunnel(wsUrl);
+      const guac = new Guacamole.Client(tunnel);
+      const display = guac.getDisplay();
+      const dispEl = display.getElement();
+      dispEl.style.maxWidth = "100%";
+      dispEl.style.maxHeight = "100%";
+      dispEl.style.cursor = "none";
+      stage.appendChild(dispEl);
+
+      const fitDisplay = () => {
+        const dw = display.getWidth() || 1;
+        const dh = display.getHeight() || 1;
+        const sw = stage.clientWidth || dw;
+        const sh = stage.clientHeight || dh;
+        display.scale(Math.min(sw / dw, sh / dh));
+      };
+      display.onresize = fitDisplay;
+      window.addEventListener("resize", fitDisplay);
+      stage.addEventListener("fullscreenchange", fitDisplay);
+
+      const mouse = new Guacamole.Mouse(dispEl);
+      const handleMouse = (state) => {
+        if (viewOnly) return;
+        const s = display.getScale() || 1;
+        guac.sendMouseState(new Guacamole.Mouse.State(
+          Math.round(state.x / s),
+          Math.round(state.y / s),
+          state.left, state.middle, state.right, state.up, state.down,
+        ));
+      };
+      mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = handleMouse;
+
+      const keyboard = new Guacamole.Keyboard(window);
+      keyboard.onkeydown = (keysym) => { if (!viewOnly) guac.sendKeyEvent(1, keysym); };
+      keyboard.onkeyup = (keysym) => { if (!viewOnly) guac.sendKeyEvent(0, keysym); };
+
+      btnMode.addEventListener("click", () => {
+        viewOnly = !viewOnly;
+        updateModeUI();
+      });
+
+      guac.onstatechange = (st) => {
+        if (st === 3) { // CONNECTED
+          btnMode.removeAttribute("disabled");
+          updateModeUI();
+          fitDisplay();
+        } else if (st === 5 && REMOTE_STATE && REMOTE_STATE.guac === guac) { // DISCONNECTED
+          btnMode.setAttribute("disabled", "true");
+          statusBadge.className = "badge";
+          statusBadge.textContent = t("remote_disconnected");
+        }
+      };
+      guac.onerror = () => {
+        btnMode.setAttribute("disabled", "true");
+        if (REMOTE_STATE && REMOTE_STATE.guac === guac) {
+          statusBadge.className = "badge err";
+          statusBadge.textContent = t("remote_err_rdp");
+        }
+      };
+
+      guac.connect("");
+      const keepTimer = setInterval(() => {
+        api(`/api/v1/rooms/${encodeURIComponent(room.id)}/remote/start`, {
+          method: "POST",
+          body: JSON.stringify({ host: h.host, view_only: viewOnly, protocol: "rdp" }),
+        }).catch(() => {});
+      }, 25000);
+
+      REMOTE_STATE = {
+        roomId: room.id,
+        host: h.host,
+        guac,
+        keepTimer,
+        cleanup: () => {
+          window.removeEventListener("resize", fitDisplay);
+          keyboard.reset();
+          keyboard.onkeydown = keyboard.onkeyup = null;
+          mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = null;
+        },
+      };
+      return;
+    }
+
     if (!info.novnc_available) {
       statusBadge.className = "badge err";
       statusBadge.textContent = t("remote_err_novnc");
@@ -231,7 +340,6 @@
       return;
     }
 
-    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${wsProto}//${window.location.host}${info.ws_path}`;
     const rfb = new RFB(stage, wsUrl, {
       credentials: { password: info.password },
@@ -252,12 +360,6 @@
       rfb._display.absX = (x) => Math.max(0, Math.round(origAbsX(x) / displayScale));
       rfb._display.absY = (y) => Math.max(0, Math.round(origAbsY(y) / displayScale));
     }
-
-    const updateModeUI = () => {
-      statusBadge.className = viewOnly ? "badge" : "badge ok";
-      statusBadge.textContent = viewOnly ? t("remote_connected_view") : t("remote_connected_ctrl");
-      btnMode.textContent = viewOnly ? t("btn_remote_interactive") : t("btn_remote_view_only");
-    };
 
     btnMode.addEventListener("click", () => {
       viewOnly = !viewOnly;

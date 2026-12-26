@@ -798,6 +798,60 @@ class TestLabwatchHTTPServer(unittest.TestCase):
         st, _, raw = self._req("GET", "/api/v1/agent/policy?host=LAB2-PC01", headers={"X-Labwatch-Token": self.agent_token})
         self.assertNotIn("broadcast", json.loads(raw))
 
+    def test_guac_protocol_encode_decode_and_handshake(self) -> None:
+        from app.guac_proxy import GuacBuffer, encode_instruction, handshake_guacd_rdp
+
+        encoded = encode_instruction("select", "rdp")
+        self.assertEqual(encoded, "6.select,3.rdp;")
+        gb = GuacBuffer()
+        gb.feed("4.size,4.1280,")
+        self.assertIsNone(gb.next_instruction())
+        gb.feed("3.720;3.nop;")
+        self.assertEqual(gb.next_instruction(), ["size", "1280", "720"])
+        self.assertEqual(gb.next_instruction(), ["nop"])
+        self.assertIsNone(gb.next_instruction())
+
+        # Mock guacd TCP peer for select -> args -> connect -> ready
+        import socket as _sock
+        client_s, server_s = _sock.socketpair()
+        seen_connect: list[list[str]] = []
+
+        def fake_guacd() -> None:
+            sbuf = GuacBuffer()
+            try:
+                while True:
+                    chunk = server_s.recv(4096)
+                    if not chunk:
+                        break
+                    sbuf.feed(chunk.decode("utf-8"))
+                    while (inst := sbuf.next_instruction()) is not None:
+                        if inst[0] == "select" and inst[1] == "rdp":
+                            server_s.sendall(encode_instruction("args", "hostname", "port", "username", "password", "ignore-cert").encode("utf-8"))
+                        elif inst[0] == "connect":
+                            seen_connect.append(inst)
+                            server_s.sendall(encode_instruction("ready", "$mock-rdp-uuid").encode("utf-8"))
+                            return
+            finally:
+                server_s.close()
+
+        t = threading.Thread(target=fake_guacd, daemon=True)
+        t.start()
+        try:
+            conn_id, _ = handshake_guacd_rdp(
+                client_s,
+                hostname="10.10.0.55",
+                port=3389,
+                username="labwatch",
+                password="SecretPassword12",
+                wait_sec=5.0,
+            )
+            self.assertEqual(conn_id, "$mock-rdp-uuid")
+        finally:
+            client_s.close()
+            t.join(timeout=2.0)
+
+        self.assertEqual(seen_connect, [["connect", "10.10.0.55", "3389", "labwatch", "SecretPassword12", "true"]])
+
 
 if __name__ == "__main__":
     unittest.main()

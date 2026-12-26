@@ -18,13 +18,14 @@ from typing import Any
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 DEFAULT_VNC_PORT = 5920
+DEFAULT_RDP_PORT = 3389
 DEFAULT_REMOTE_TTL_SEC = 90.0
 _PW_ALPHABET = string.ascii_letters + string.digits
 
 
 def generate_ephemeral_vnc_password(length: int = 8) -> str:
-    """Generate a single-use 8-char ASCII password compatible with standard RFB 3.8 DES auth."""
-    return "".join(secrets.choice(_PW_ALPHABET) for _ in range(max(6, min(8, length))))
+    """Generate a single-use ASCII password (8 chars for RFB 3.8 DES, up to 16 for RDP)."""
+    return "".join(secrets.choice(_PW_ALPHABET) for _ in range(max(6, min(16, length))))
 
 
 def compute_ws_accept(client_key: str) -> str:
@@ -105,13 +106,22 @@ class RemoteSession:
     view_only: bool
     created_at: float
     expires_at: float
+    protocol: str = "vnc"
+    username: str = ""
 
 
 class RemoteSessionManager:
     """Thread-safe ephemeral remote desktop ticket manager (one active session per workstation)."""
 
-    def __init__(self, *, vnc_port: int = DEFAULT_VNC_PORT, ttl_sec: float = DEFAULT_REMOTE_TTL_SEC) -> None:
+    def __init__(
+        self,
+        *,
+        vnc_port: int = DEFAULT_VNC_PORT,
+        rdp_port: int = DEFAULT_RDP_PORT,
+        ttl_sec: float = DEFAULT_REMOTE_TTL_SEC,
+    ) -> None:
         self.vnc_port = int(vnc_port)
+        self.rdp_port = int(rdp_port)
         self.ttl_sec = float(ttl_sec)
         self._lock = threading.Lock()
         self._sessions: dict[str, RemoteSession] = {}
@@ -129,15 +139,23 @@ class RemoteSessionManager:
         actor: str,
         host_ip: str,
         view_only: bool = False,
+        protocol: str = "vnc",
         ttl_sec: float | None = None,
     ) -> RemoteSession:
         h_up = host.strip().upper()
+        proto = "rdp" if str(protocol).strip().lower() == "rdp" else "vnc"
         now = time.time()
         ttl = float(ttl_sec if ttl_sec is not None else self.ttl_sec)
         with self._lock:
             self._prune_unlocked(now)
             existing = self._sessions.get(h_up)
-            if existing and existing.room_id == room_id and existing.actor == actor and existing.host_ip == host_ip:
+            if (
+                existing
+                and existing.room_id == room_id
+                and existing.actor == actor
+                and existing.host_ip == host_ip
+                and existing.protocol == proto
+            ):
                 existing.expires_at = now + ttl
                 existing.view_only = bool(view_only)
                 return existing
@@ -147,11 +165,13 @@ class RemoteSessionManager:
                 room_id=room_id,
                 actor=actor,
                 host_ip=host_ip.strip(),
-                port=self.vnc_port,
-                password=generate_ephemeral_vnc_password(8),
+                port=self.rdp_port if proto == "rdp" else self.vnc_port,
+                password=generate_ephemeral_vnc_password(12 if proto == "rdp" else 8),
                 view_only=bool(view_only),
                 created_at=now,
                 expires_at=now + ttl,
+                protocol=proto,
+                username="labwatch" if proto == "rdp" else "",
             )
             self._sessions[h_up] = sess
             return sess
@@ -191,8 +211,10 @@ class RemoteSessionManager:
                 return {"active": False}
             return {
                 "active": True,
+                "protocol": sess.protocol,
                 "ticket_id": sess.ticket_id,
                 "port": sess.port,
+                "username": sess.username,
                 "password": sess.password,
                 "view_only": sess.view_only,
             }

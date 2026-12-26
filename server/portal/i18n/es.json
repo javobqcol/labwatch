@@ -66,6 +66,8 @@
   "remote_connected_view": "Conectado (Solo Ver)",
   "remote_disconnected": "Sesión remota desconectada",
   "remote_err_novnc": "La librería noVNC (/novnc/core/rfb.js) no está instalada en el servidor.",
+  "remote_err_guac": "La librería cliente RDP de Guacamole no está disponible en el servidor.",
+  "remote_err_rdp": "No se pudo conectar a la sesión RDP del equipo (verifica que guacd esté activo y haya sesión iniciada).",
   "remote_err_connect": "No se pudo conectar a la sesión VNC del equipo (verifica que krfb esté instalado y haya sesión iniciada).",
   "btn_remote_view_only": "Cambiar a Solo Ver",
   "btn_remote_interactive": "Activar Control",
