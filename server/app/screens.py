@@ -124,14 +124,14 @@ class ScreenStore:
         active_user = str(hb.get("active_user") or "") if online else ""
         eff_state = "offline" if not online else str(hb.get("session_state") or ("active" if active_user else "sddm"))
         last_screen = float(hb.get("last_screen_ts") or 0.0)
-        screen_ttl = max(self.online_ttl_sec, 30.0)
-        screen_fresh = bool(last_screen and (now - last_screen) <= screen_ttl)
+        # With SHA-256 skip-if-unchanged on the client, an idle screen does not re-upload;
+        # keep showing the last frame as long as the user session is online (logout unlinks it).
         has_screen = bool(
             safe
             and online
             and eff_state != "sddm"
             and active_user
-            and screen_fresh
+            and last_screen > 0.0
             and (self.screens_dir / f"{safe}.jpg").is_file()
         )
         return {
