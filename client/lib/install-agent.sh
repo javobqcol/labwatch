@@ -15,15 +15,36 @@ set -euo pipefail
 _LW_H=$(cat /etc/hostname 2>/dev/null || uname -n | cut -d. -f1)
 echo "[$_LW_H] ── Installing labwatch-agent (Extension #1 on linux-ad-gpo Contract v1) ──"
 
-# 1. Optional screen capture, Attention overlay & on-demand remote desktop (krfb) packages (best-effort per distro)
+# 1. Optional screen capture, Attention overlay & on-demand remote desktop packages (best-effort per distro/DE)
+#    Skip KDE-specific packages (spectacle, krfb, xdg-desktop-portal-kde) on GNOME-only hosts.
+_LW_IS_GNOME_ONLY=0
+if command -v gnome-shell >/dev/null 2>&1 && ! command -v plasmashell >/dev/null 2>&1; then
+    _LW_IS_GNOME_ONLY=1
+fi
 if command -v pacman >/dev/null 2>&1; then
-    pacman -S --noconfirm --needed spectacle python-pillow tk krfb >/dev/null 2>&1 || true
+    if [ "$_LW_IS_GNOME_ONLY" = "1" ]; then
+        pacman -S --noconfirm --needed python-pillow tk >/dev/null 2>&1 || true
+    else
+        pacman -S --noconfirm --needed spectacle python-pillow tk krfb >/dev/null 2>&1 || true
+    fi
 elif command -v dnf >/dev/null 2>&1; then
-    dnf install -y --skip-unavailable spectacle python3-pillow python3-tkinter krfb >/dev/null 2>&1 || true
+    if [ "$_LW_IS_GNOME_ONLY" = "1" ]; then
+        dnf install -y --skip-unavailable python3-pillow python3-tkinter >/dev/null 2>&1 || true
+    else
+        dnf install -y --skip-unavailable spectacle python3-pillow python3-tkinter krfb >/dev/null 2>&1 || true
+    fi
 elif command -v apt-get >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq kde-spectacle python3-pil python3-tk krfb xdg-desktop-portal xdg-desktop-portal-kde >/dev/null 2>&1 || true
+    if [ "$_LW_IS_GNOME_ONLY" = "1" ]; then
+        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq python3-pil python3-tk >/dev/null 2>&1 || true
+    else
+        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq kde-spectacle python3-pil python3-tk krfb xdg-desktop-portal xdg-desktop-portal-kde >/dev/null 2>&1 || true
+    fi
 elif command -v zypper >/dev/null 2>&1; then
-    zypper --non-interactive install --no-recommends spectacle python3-Pillow python3-tk krfb >/dev/null 2>&1 || true
+    if [ "$_LW_IS_GNOME_ONLY" = "1" ]; then
+        zypper --non-interactive install --no-recommends python3-Pillow python3-tk >/dev/null 2>&1 || true
+    else
+        zypper --non-interactive install --no-recommends spectacle python3-Pillow python3-tk krfb >/dev/null 2>&1 || true
+    fi
 fi
 
 # 2. Extract modular Python agent package

@@ -15,6 +15,7 @@
 - ~~**Instant Open URL / Broadcast Message to Room:**~~ **Done (`dev`, 2026-12-25)** — `POST /api/v1/rooms/<id>/broadcast` (`kind`: `message`|`url` with strict `http(s)` validation, optional host targeting, 60 s TTL), Portal button (`#btn_broadcast_room`), and one-time execution in `heartbeat.py` + `session_agent.py` (`notify-send` / `xdg-open`).
 - **Classroom Printing Control:**
   - Live teacher toggle to pause/resume printing in a room during exams (integrating with `linux-ad-gpo` CUPS hooks).
+- ~~**Skip KDE packages on GNOME in `install-agent.sh` (`apt-get`):**~~ **Done (`dev`, 2026-12-26)** — Only install Pillow/Tk when `gnome-shell` is present without `plasmashell` (all 4 package managers: `pacman`, `dnf`, `apt-get`, `zypper`).
 - **Exam Mode — Optional Network Outbound Allowlist (`nftables` / Proxy):** For intranet-only exams (e.g. Moodle at a fixed LAN IP), evaluate an optional kernel-level outbound `80/443` allowlist (`nftables`) permitting only AD/DC + allowlisted LAN IPs (never IP-based domain blocklists due to rotating CDNs). For external CDN domains, recommend DNS filtering or HTTP proxy (`Squid`/`AdGuard`).
 
 ## P2 — Future Evaluation (v2.3+)
