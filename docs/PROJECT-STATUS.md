@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-26
-- **Active milestone:** **v2.2.0 Released (`main`) + `guacd` RDP backend implemented on `dev`** — Added opt-in `install-guacd.sh` (`podman` + `guacamole/guacd:1.6.0` on `127.0.0.1:4822`), pure-stdlib `server/app/guac_proxy.py`, self-hosted `guacamole-common.min.js` v1.6.0 (76 KB), `/api/v1/rooms/<room>/remote/<host>/rdp-ws`, automatic `grd-rdp` capability reporting & `grdctl rdp` ephemeral TLS/credentials lifecycle in `client/agent/remote_vnc.py`, and Portal modal integration (preserving `noVNC` for KDE/`grd-vnc`). **28/28 unit/integration tests passing**.
-- **Next agreed milestone:** Test `guacd`/RDP live against Ubuntu 26.04 GNOME 50.2 (`v2-ubuntu`), then run real-school Demo Mode testing.
+- **Active milestone:** **v2.2.0 Released (`main`) + `guacd` RDP backend VERIFIED LIVE on `dev` (`d093e93`)** — Ships opt-in `install-guacd.sh` (`podman` + `guacamole/guacd:1.6.0` on `127.0.0.1:4822`), pure-stdlib `server/app/guac_proxy.py` (NLA + 32 bpp + internal ping), self-hosted `guacamole-common.min.js` v1.6.0 (76 KB), `/api/v1/rooms/<room>/remote/<host>/rdp-ws`, race-free `remote_ticket_id` readiness handshake (verified live on Ubuntu 26.04 GNOME 50.2 `V2-UBUNTU`, zero errors), GNOME-only `install-agent.sh` skipping KDE packages, and intact `noVNC` for KDE / Fedora GNOME VNC. **28/28 unit/integration tests passing**.
+- **Next agreed milestone:** Promote `dev` → `main` as `v2.2.1` (or `v2.3.0`) when ready, and run real-school Demo Mode testing.
 
 ---
 
