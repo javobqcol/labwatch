@@ -102,6 +102,18 @@ def _read_user_display_meta(uid: int) -> tuple[float, str]:
         return 1.0, ""
 
 
+def _read_user_remote_ticket(uid: int) -> str:
+    if uid < 1000:
+        return ""
+    p = Path(f"/run/user/{uid}/labwatch-vnc/ticket.id")
+    if not p.is_file() or p.is_symlink():
+        return ""
+    try:
+        return p.read_text(encoding="utf-8", errors="ignore").strip()
+    except OSError:
+        return ""
+
+
 def _read_user_display_scale(uid: int) -> float:
     return _read_user_display_meta(uid)[0]
 
@@ -255,6 +267,7 @@ def run_heartbeat_tick(config: ClientConfig) -> int:
         "agent_version": AGENT_VERSION,
         "display_scale": display_scale,
         "remote_backend": remote_backend,
+        "remote_ticket_id": _read_user_remote_ticket(uid),
     })
 
     # Upload fresh staged screenshot (single shot normally, or 1s burst while teacher zoomed this host)

@@ -400,8 +400,6 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
             stop_gnome_remote_vnc(runtime_dir)
         vnc_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(vnc_dir, 0o700)
-        ticket_file.write_text(ticket_id + "\n", encoding="utf-8")
-        os.chmod(ticket_file, 0o600)
         (vnc_dir / "protocol").write_text(protocol + "\n", encoding="utf-8")
         os.chmod(vnc_dir / "protocol", 0o600)
         started = (
@@ -410,6 +408,8 @@ def sync_remote_vnc(runtime_dir: Path) -> bool:
             else _start_gnome_remote_vnc(port=port, password=password, allow_control=allow_control)
         )
         if started:
+            ticket_file.write_text(ticket_id + "\n", encoding="utf-8")
+            os.chmod(ticket_file, 0o600)
             mode_lbl = tr("remote_mode_interactive") if allow_control else tr("remote_mode_view_only")
             _notify_remote(tr("remote_title"), tr("remote_started", mode=mode_lbl))
             return True

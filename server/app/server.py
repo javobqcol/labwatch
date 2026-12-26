@@ -408,8 +408,15 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "websocket_upgrade_required"}, 426)
             return
 
-        # Retry briefly while gnome-remote-desktop enables :3389 on the workstation
+        # Wait briefly until the workstation agent confirms it has started the matching ticket_id
+        # (prevents NLA SEC_E_MESSAGE_ALTERED race when reopening before the previous grd session stops).
         deadline = time.time() + 12.0
+        while time.time() < (deadline - 2.0):
+            cur_tid = ctx.screens.get_host_status(host).get("remote_ticket_id", "")
+            if cur_tid == remote_sess.ticket_id:
+                break
+            time.sleep(0.25)
+
         guac_sock = None
         conn_id = ""
         gbuf = None
@@ -739,6 +746,7 @@ class LabwatchRequestHandler(BaseHTTPRequestHandler):
                 agent_version=str(body.get("agent_version") or ""),
                 display_scale=body.get("display_scale", 1.0),
                 remote_backend=str(body.get("remote_backend") or ""),
+                remote_ticket_id=str(body.get("remote_ticket_id") or ""),
             )
             self._send_json({"ok": True, "heartbeat": hb})
             return
