@@ -288,6 +288,13 @@ def bridge_websocket_to_guacd(
                     client_sock.sendall(encode_ws_frame(payload, opcode=0xA))
                     continue
                 if opcode in (0x1, 0x2, 0x0) and payload:
+                    # Handle guacamole-common-js internal tunnel ping (opcode "") locally
+                    if payload.startswith(b"0.,4.ping,"):
+                        try:
+                            client_sock.sendall(encode_ws_frame(payload, opcode=0x1))
+                        except OSError:
+                            pass
+                        continue
                     guac_sock.sendall(payload)
 
             if guac_sock in readable:

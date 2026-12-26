@@ -240,7 +240,8 @@
         statusBadge.textContent = t("remote_err_guac");
         return;
       }
-      const wsUrl = `${wsProto}//${window.location.host}${info.rdp_ws_path}`;
+      const [rdpPath, rdpQuery = ""] = String(info.rdp_ws_path || "").split("?");
+      const wsUrl = `${wsProto}//${window.location.host}${rdpPath}`;
       const tunnel = new Guacamole.WebSocketTunnel(wsUrl);
       const guac = new Guacamole.Client(tunnel);
       const display = guac.getDisplay();
@@ -301,7 +302,7 @@
         }
       };
 
-      guac.connect("");
+      guac.connect(rdpQuery);
       const keepTimer = setInterval(() => {
         api(`/api/v1/rooms/${encodeURIComponent(room.id)}/remote/start`, {
           method: "POST",
